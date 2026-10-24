@@ -170,4 +170,55 @@ final class ShotPlaybackControllerTests: XCTestCase {
         engine.stepForward()
         XCTAssertEqual(engine.tickStatusString, "TICK: 1/5 (0.1s)")
     }
+    
+    // MARK: - Seek & Transport Scrubbing
+    
+    func test_seekTo_clampsWithinBoundsAndUpdatesCursor() {
+        // Seek into the middle
+        engine.seek(to: 2)
+        XCTAssertEqual(engine.currentSampleIndex, 2)
+        XCTAssertEqual(engine.currentTimestamp, 0.2)
+        
+        // Seek below zero (clamps to 0)
+        engine.seek(to: -5)
+        XCTAssertEqual(engine.currentSampleIndex, 0)
+        XCTAssertEqual(engine.currentTimestamp, 0.0)
+        
+        // Seek past count (clamps to last sample: index 4)
+        engine.seek(to: 99)
+        XCTAssertEqual(engine.currentSampleIndex, 4)
+        XCTAssertEqual(engine.currentTimestamp, 0.4)
+    }
+    
+    // MARK: - HUD Avionics Guidance Projections
+    
+    func test_guidanceFrame_reflectsCurrentSampleTelemetry() {
+        // Initial sample (index 0): pressure = 0.0, weight = 0.0
+        XCTAssertEqual(engine.guidanceFrame.actualValue, 0.0)
+        XCTAssertEqual(engine.guidanceFrame.elapsedTime, 0.0)
+        
+        // Seek to index 2: pressure = 3.0, weight = 6.0, timestamp = 0.2
+        engine.seek(to: 2)
+        let frame = engine.guidanceFrame
+        XCTAssertEqual(frame.actualValue, 3.0)
+        XCTAssertEqual(frame.actualWeight, 6.0)
+        XCTAssertEqual(frame.elapsedTime, 0.2)
+    }
+    
+    // MARK: - Terminal Approach Runway (12g window)
+    
+    func test_approachProgress_activatesWithinAcquisitionWindow() {
+        // targetWeight is 12.0g; acquisition window is 12.0g -> active when weight >= 0.0g
+        // At index 0: weight = 0.0g -> (0.0 - 0.0) / 12.0 = 0.0
+        XCTAssertNotNil(engine.approachProgress)
+        XCTAssertEqual(engine.approachProgress ?? 0.0, 0.0, accuracy: 0.001)
+        
+        // At index 2: weight = 6.0g -> 6.0 / 12.0 = 0.5 (halfway down the runway)
+        engine.seek(to: 2)
+        XCTAssertEqual(engine.approachProgress ?? 0.0, 0.5, accuracy: 0.001)
+        
+        // At index 4: weight = 12.0g -> 12.0 / 12.0 = 1.0 (touchdown)
+        engine.seek(to: 4)
+        XCTAssertEqual(engine.approachProgress ?? 0.0, 1.0, accuracy: 0.001)
+    }
 }

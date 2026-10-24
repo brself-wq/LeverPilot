@@ -113,10 +113,6 @@ struct LeverPilotApp: App {
                 ShotHistoryBrowserView(shotRecordStore: shotRecordStore)
             case .settings:
                 SettingsView(settings: settingsStore)
-            #if ENABLE_WORKBENCH
-            case .workbench:
-                WorkbenchView(shotRecordStore: shotRecordStore)
-            #endif
             }
         }
     }
@@ -234,14 +230,6 @@ struct LeverPilotApp: App {
             } label: {
                 Label(AppDestination.history.rawValue, systemImage: AppDestination.history.systemImage)
             }
-            
-            #if ENABLE_WORKBENCH
-            Button {
-                withAnimation(.easeInOut(duration: 0.2)) { currentDestination = .workbench }
-            } label: {
-                Label(AppDestination.workbench.rawValue, systemImage: AppDestination.workbench.systemImage)
-            }
-            #endif
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: "line.3.horizontal")

@@ -20,7 +20,9 @@ public final class ShotPlaybackController {
     // MARK: - Configuration
     public let availableSpeeds: [Double] = [0.25, 0.5, 1.0, 2.0]
     
-    // MARK: - Legacy Event Hooks (Preserved for PlaybackEngineTests)
+    // MARK: - Test Rig Observation Probes
+    /// Synchronous tap points utilized by test suites for discrete step verification.
+    /// Production views bind directly to `@Observable` state properties.
     public var onTick: ((_ sample: ShotSample, _ scenario: ShotRecord) -> Void)?
     public var onStepBackward: ((_ sample: ShotSample, _ scenario: ShotRecord) -> Void)?
     public var onReset: (() -> Void)?

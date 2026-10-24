@@ -314,14 +314,8 @@ public struct ProfileConsoleView: View {
                         }
                     }
                 }
-                
-                #if ENABLE_WORKBENCH
-                let shotRecords = shotRecordStore.mockScenarios + shotRecordStore.shotRecords
-                #else
-                let shotRecords = shotRecordStore.mockScenarios
-                #endif
-                
-                ForEach(shotRecords, id: \.id) { scenario in
+
+                ForEach(shotRecordStore.mockScenarios + shotRecordStore.shotRecords, id: \.id) { scenario in
                     Button {
                         primedScenario = scenario
                     } label: {
