@@ -331,13 +331,17 @@ public final class ShotRecordStore {
             
             guard !newRecords.isEmpty else { return }
             
+            // Freeze immutable Sendable copies before sending across isolation boundary
+            let frozenRecords = newRecords
+            let frozenMap = ingestedMap
+            
             await MainActor.run { [weak self] in
                 guard let self = self else { return }
-                for (filename, recordID) in ingestedMap {
+                for (filename, recordID) in frozenMap {
                     self.loadedFilenames.insert(filename)
                     self.filenameToRecordID[filename] = recordID
                 }
-                for record in newRecords {
+                for record in frozenRecords {
                     if !self.shotRecords.contains(where: { $0.id == record.id }) {
                         self.shotRecords.append(record)
                     }

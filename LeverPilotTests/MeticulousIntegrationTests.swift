@@ -1,0 +1,198 @@
+//
+//  MeticulousIntegrationTests.swift
+//  LeverPilotTests
+//
+
+import XCTest
+import MeticulousProfile
+@testable import LeverPilot
+
+final class MeticulousIntegrationTests: XCTestCase {
+    
+    private let testPort: UInt16 = 8089
+    
+    // MARK: - 1. Telemetry Math & Sanitization Invariants
+    
+    func test_sanitizedTelemetry_clampsNonFiniteNumbersToZero() {
+        let nanValue = Double.nan
+        let posInf = Double.infinity
+        let negInf = -Double.infinity
+        
+        XCTAssertEqual(nanValue.sanitizedTelemetry, 0.0, "NaN must sanitize to 0.0")
+        XCTAssertEqual(posInf.sanitizedTelemetry, 0.0, "+Infinity must sanitize to 0.0")
+        XCTAssertEqual(negInf.sanitizedTelemetry, 0.0, "-Infinity must sanitize to 0.0")
+    }
+    
+    func test_sanitizedTelemetry_roundsToTenthsPrecision() {
+        let rawPressure = 9.2458
+        let rawFlow = 2.189
+        
+        XCTAssertEqual(rawPressure.sanitizedTelemetry, 9.2)
+        XCTAssertEqual(rawFlow.sanitizedTelemetry, 2.2)
+    }
+    
+    // MARK: - 2. DTO Contract Conformance
+    
+    func test_deviceInfo_encodesCanonicalContractKeys() throws {
+        let info = MeticulousDeviceInfo()
+        let data = try JSONEncoder().encode(info)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        
+        XCTAssertEqual(json["serial"] as? String, "LP-FLAIR-58")
+        XCTAssertEqual(json["firmware"] as? String, "2.0.0")
+        XCTAssertEqual(json["state"] as? String, "idle")
+        XCTAssertEqual(json["status"] as? String, "ready")
+        XCTAssertEqual(json["mainVoltage"] as? Int, 120)
+        XCTAssertEqual(json["tare_behavior_supported"] as? Bool, true)
+        XCTAssertEqual(json["batch_number"] as? String, "LP-PROD-01")
+    }
+    
+    func test_settings_encodesAllRequiredCompanionKeys() throws {
+        let settings = MeticulousSettings()
+        let data = try JSONEncoder().encode(settings)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        
+        XCTAssertEqual(json["auto_start_shot"] as? Bool, true)
+        XCTAssertEqual(json["disallow_firmware_flashing"] as? Bool, true)
+        XCTAssertEqual(json["tare_behavior"] as? String, "before_retraction")
+        XCTAssertEqual(json["debug_shot_data_retention_days"] as? Int, 30)
+        XCTAssertEqual(json["idle_screen"] as? String, "blank")
+    }
+    
+    func test_dataPointSensors_encodesCompleteSyntheticDictionary() throws {
+        let sensors = MeticulousDataPointSensors(temperature: 93.0, pressure: 6.2)
+        let data = try JSONEncoder().encode(sensors)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        
+        XCTAssertEqual(json["external_1"] as? Double, 93.0)
+        XCTAssertEqual(json["bar_up"] as? Double, 93.0)
+        XCTAssertEqual(json["bar_mid_up"] as? Double, 93.0)
+        XCTAssertEqual(json["bar_mid_down"] as? Double, 93.0)
+        XCTAssertEqual(json["bar_down"] as? Double, 93.0)
+        XCTAssertEqual(json["preassure_sensor"] as? Double, 6.2)
+        XCTAssertEqual(json["motor_position"] as? Double, 100.0)
+        XCTAssertEqual(json["water_status"] as? Bool, true)
+    }
+    
+    // MARK: - 3. ShotRecord Domain Transformation
+    
+    func test_toMeticulousListingEntry_omitsDataPayload_andGeneratesSequentialDbKey() {
+        let record = makeFixtureShotRecord()
+        let listing = record.toMeticulousListingEntry(dbKey: 42)
+        
+        XCTAssertEqual(listing.dbKey, 42)
+        XCTAssertEqual(listing.id, record.id)
+        XCTAssertNil(listing.data, "GET listing entry MUST have data: nil")
+        XCTAssertTrue(listing.name.contains("Morning Pull"))
+        XCTAssertTrue(listing.name.contains("38.2g"))
+    }
+    
+    func test_toMeticulousHistoryEntry_populatesTelemetryWithSyntheticSensors() {
+        let record = makeFixtureShotRecord()
+        let entry = record.toMeticulousHistoryEntry(dbKey: 1)
+        
+        XCTAssertEqual(entry.dbKey, 1)
+        let dataPoints = try? XCTUnwrap(entry.data)
+        XCTAssertEqual(dataPoints?.count, 2)
+        
+        let p0 = dataPoints?[0]
+        XCTAssertEqual(p0?.time, 0)
+        XCTAssertEqual(p0?.shot.pressure, 2.0)
+        XCTAssertEqual(p0?.shot.flow, 1.0)
+        XCTAssertEqual(p0?.shot.gravimetricFlow, 1.0)
+        XCTAssertEqual(p0?.sensors.preassureSensor, 2.0)
+        XCTAssertEqual(p0?.sensors.waterStatus, true)
+        
+        let p1 = dataPoints?[1]
+        XCTAssertEqual(p1?.time, 5000, "5.0s timestamp must convert to 5000ms integer")
+        XCTAssertEqual(p1?.shot.pressure, 9.0)
+        XCTAssertEqual(p1?.shot.weight, 38.2)
+    }
+    
+    // MARK: - 4. MeticulousServer Loopback Integration Suite
+    
+    func test_serverLoopback_verifiesCoreRoutes() async throws {
+        let server = MeticulousServer.shared
+        
+        let testProfile = Profile(
+            name: "Server Test Profile",
+            id: "server-prof-1",
+            author: "Tester",
+            authorId: "local",
+            temperature: 92.5,
+            finalWeight: 38.0,
+            stages: []
+        )
+        
+        // 1. Configure and start server on isolated test port
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [testProfile] }
+        )
+        
+        // Allow brief loopback listener bind
+        try await Task.sleep(nanoseconds: 150_000_000)
+        
+        defer {
+            Task { await server.stop() }
+        }
+        
+        // 2. Test GET /api/v1/machine
+        let machineData = try await httpGet(path: "/api/v1/machine")
+        let machineJson = try XCTUnwrap(JSONSerialization.jsonObject(with: machineData) as? [String: Any])
+        XCTAssertEqual(machineJson["serial"] as? String, "LP-FLAIR-58")
+        XCTAssertEqual(machineJson["state"] as? String, "idle")
+        
+        // 3. Test GET /api/v1/settings
+        let settingsData = try await httpGet(path: "/api/v1/settings")
+        let settingsJson = try XCTUnwrap(JSONSerialization.jsonObject(with: settingsData) as? [String: Any])
+        XCTAssertEqual(settingsJson["auto_start_shot"] as? Bool, true)
+        
+        // 4. Test GET /api/v1/profile/list
+        let profileListData = try await httpGet(path: "/api/v1/profile/list")
+        let profileList = try XCTUnwrap(JSONSerialization.jsonObject(with: profileListData) as? [[String: Any]])
+        XCTAssertFalse(profileList.isEmpty)
+        XCTAssertEqual(profileList.first?["name"] as? String, "Server Test Profile")
+        
+        // 5. Test GET /api/v1/profile/last
+        let lastProfileData = try await httpGet(path: "/api/v1/profile/last")
+        let lastProfileJson = try XCTUnwrap(JSONSerialization.jsonObject(with: lastProfileData) as? [String: Any])
+        XCTAssertNotNil(lastProfileJson["load_time"])
+        let embeddedProfile = try XCTUnwrap(lastProfileJson["profile"] as? [String: Any])
+        XCTAssertEqual(embeddedProfile["name"] as? String, "Server Test Profile")
+        
+        // 6. Test Safe No-Op Stubs
+        let actionData = try await httpGet(path: "/api/v1/action/start")
+        let actionJson = try XCTUnwrap(JSONSerialization.jsonObject(with: actionData) as? [String: Any])
+        XCTAssertEqual(actionJson["status"] as? String, "ok")
+    }
+    
+    // MARK: - Test Helpers
+    
+    private func httpGet(path: String) async throws -> Data {
+        let url = URL(string: "http://127.0.0.1:\(testPort)\(path)")!
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 2.0
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(httpResponse.statusCode, 200, "Route \(path) should respond with HTTP 200")
+        return data
+    }
+    
+    private func makeFixtureShotRecord() -> ShotRecord {
+        ShotRecord(
+            id: "fixture-shot-123",
+            profileId: "profile-morning",
+            profileName: "Morning Pull",
+            finalWeight: 38.2,
+            targetWeight: 36.0,
+            brewTemperature: 93.0,
+            samples: [
+                ShotSample(timestamp: 0.0, pressure: 2.0, flow: 1.0, weight: 0.0),
+                ShotSample(timestamp: 5.0, pressure: 9.0, flow: 2.0, weight: 38.2)
+            ]
+        )
+    }
+}

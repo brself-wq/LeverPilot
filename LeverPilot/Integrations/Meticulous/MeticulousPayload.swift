@@ -4,8 +4,282 @@
 //
 
 import Foundation
+import MeticulousProfile
 
-// MARK: - History Response Envelope
+// MARK: - Numeric Telemetry Safety Extension
+
+extension Double {
+    /// Strictly protects against JSON serialization crashes or client parser faults
+    /// caused by IEEE 754 NaN or +/-Infinity values.
+    public nonisolated var sanitizedTelemetry: Double {
+        if self.isNaN || self.isInfinite {
+            return 0.0
+        }
+        return (self * 10.0).rounded() / 10.0
+    }
+}
+
+// MARK: - Machine Device Info Contract
+
+public nonisolated struct MeticulousRepoInfo: Codable, Sendable {
+    public let branch: String
+    public let commit: String
+
+    public init(branch: String = "main", commit: String = "HEAD") {
+        self.branch = branch
+        self.commit = commit
+    }
+}
+
+public nonisolated struct MeticulousDeviceInfo: Codable, Sendable {
+    public let name: String
+    public let hostname: String
+    public let firmware: String
+    public let tareBehaviorSupported: Bool
+    public let mainVoltage: Int
+    public let color: String
+    public let serial: String
+    public let batchNumber: String
+    public let buildDate: String
+    public let softwareVersion: String?
+    public let imageBuildChannel: String
+    public let imageVersion: String
+    public let manufacturing: Bool
+    public let upgradeFirstBoot: Bool
+    public let versionHistory: [String]
+    public let repositoryInfo: [String: MeticulousRepoInfo]
+    
+    // Companion scan tolerance: keeps state/status fields for companion diagnostics
+    public let state: String
+    public let status: String
+
+    public init(
+        name: String = "LeverPilot (Flair 58)",
+        hostname: String = "leverpilot.local",
+        firmware: String = "2.0.0",
+        serial: String = "LP-FLAIR-58",
+        state: String = "idle",
+        status: String = "ready"
+    ) {
+        self.name = name
+        self.hostname = hostname
+        self.firmware = firmware
+        self.tareBehaviorSupported = true
+        self.mainVoltage = 120
+        self.color = "black"
+        self.serial = serial
+        self.batchNumber = "LP-PROD-01"
+        self.buildDate = "2026-10-01"
+        self.softwareVersion = firmware
+        self.imageBuildChannel = "stable"
+        self.imageVersion = firmware
+        self.manufacturing = false
+        self.upgradeFirstBoot = false
+        self.versionHistory = ["1.0.0", "2.0.0"]
+        self.repositoryInfo = [:]
+        self.state = state
+        self.status = status
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, hostname, firmware, color, serial, manufacturing, state, status
+        case tareBehaviorSupported = "tare_behavior_supported"
+        case mainVoltage
+        case batchNumber = "batch_number"
+        case buildDate = "build_date"
+        case softwareVersion = "software_version"
+        case imageBuildChannel = "image_build_channel"
+        case imageVersion = "image_version"
+        case upgradeFirstBoot = "upgrade_first_boot"
+        case versionHistory = "version_history"
+        case repositoryInfo = "repository_info"
+    }
+}
+
+// MARK: - Machine Settings Contract
+
+public nonisolated struct MeticulousSettings: Codable, Sendable {
+    public let heatOnBoot: Bool
+    public let hostnameOverride: String
+    public let profileOrder: [String]
+    public let allowDebugSending: Bool?
+    public let autoPreheat: Int
+    public let autoPurgeAfterShot: Bool
+    public let autoStartShot: Bool
+    public let tareBehavior: String
+    public let partialRetraction: Int
+    public let disallowFirmwareFlashing: Bool
+    public let disableUiFeatures: Bool
+    public let enableSounds: Bool
+    public let debugShotDataRetentionDays: Int
+    public let idleScreen: String
+    public let heatingTimeout: Int
+    public let timezoneSync: String
+    public let timeZone: String
+    public let updateChannel: String
+    public let sshEnabled: Bool
+    public let telemetryServiceEnabled: Bool
+
+    public init(
+        heatOnBoot: Bool = false,
+        hostnameOverride: String = "leverpilot",
+        profileOrder: [String] = [],
+        allowDebugSending: Bool? = false,
+        autoPreheat: Int = 0,
+        autoPurgeAfterShot: Bool = false,
+        autoStartShot: Bool = true,
+        tareBehavior: String = "before_retraction",
+        partialRetraction: Int = 0,
+        disallowFirmwareFlashing: Bool = true,
+        disableUiFeatures: Bool = false,
+        enableSounds: Bool = true,
+        debugShotDataRetentionDays: Int = 30,
+        idleScreen: String = "blank",
+        heatingTimeout: Int = 1800,
+        timezoneSync: String = "auto",
+        timeZone: String = "UTC",
+        updateChannel: String = "release",
+        sshEnabled: Bool = false,
+        telemetryServiceEnabled: Bool = true
+    ) {
+        self.heatOnBoot = heatOnBoot
+        self.hostnameOverride = hostnameOverride
+        self.profileOrder = profileOrder
+        self.allowDebugSending = allowDebugSending
+        self.autoPreheat = autoPreheat
+        self.autoPurgeAfterShot = autoPurgeAfterShot
+        self.autoStartShot = autoStartShot
+        self.tareBehavior = tareBehavior
+        self.partialRetraction = partialRetraction
+        self.disallowFirmwareFlashing = disallowFirmwareFlashing
+        self.disableUiFeatures = disableUiFeatures
+        self.enableSounds = enableSounds
+        self.debugShotDataRetentionDays = debugShotDataRetentionDays
+        self.idleScreen = idleScreen
+        self.heatingTimeout = heatingTimeout
+        self.timezoneSync = timezoneSync
+        self.timeZone = timeZone
+        self.updateChannel = updateChannel
+        self.sshEnabled = sshEnabled
+        self.telemetryServiceEnabled = telemetryServiceEnabled
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case heatOnBoot = "heat_on_boot"
+        case hostnameOverride = "hostname_override"
+        case profileOrder = "profile_order"
+        case allowDebugSending = "allow_debug_sending"
+        case autoPreheat = "auto_preheat"
+        case autoPurgeAfterShot = "auto_purge_after_shot"
+        case autoStartShot = "auto_start_shot"
+        case tareBehavior = "tare_behavior"
+        case partialRetraction = "partial_retraction"
+        case disallowFirmwareFlashing = "disallow_firmware_flashing"
+        case disableUiFeatures = "disable_ui_features"
+        case enableSounds = "enable_sounds"
+        case debugShotDataRetentionDays = "debug_shot_data_retention_days"
+        case idleScreen = "idle_screen"
+        case heatingTimeout = "heating_timeout"
+        case timezoneSync = "timezone_sync"
+        case timeZone = "time_zone"
+        case updateChannel = "update_channel"
+        case sshEnabled = "ssh_enabled"
+        case telemetryServiceEnabled = "telemetry_service_enabled"
+    }
+}
+
+// MARK: - Last Profile Identifier
+
+public nonisolated struct MeticulousLastProfileIdent: Codable, Sendable {
+    public let loadTime: Int
+    public let profile: Profile
+
+    public init(loadTime: Int = Int(Date().timeIntervalSince1970 * 1000), profile: Profile) {
+        self.loadTime = loadTime
+        self.profile = profile
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case loadTime = "load_time"
+        case profile
+    }
+}
+
+// MARK: - Socket.IO Status & Sensor Messages
+
+public nonisolated struct MeticulousSensorData: Codable, Sendable {
+    public let p: Double // pressure
+    public let f: Double // flow
+    public let w: Double // weight
+    public let t: Double // temperature
+    public let g: Double // gravimetric flow
+
+    public init(p: Double = 0.0, f: Double = 0.0, w: Double = 0.0, t: Double = 93.0, g: Double = 0.0) {
+        self.p = p.sanitizedTelemetry
+        self.f = f.sanitizedTelemetry
+        self.w = w.sanitizedTelemetry
+        self.t = t.sanitizedTelemetry
+        self.g = g.sanitizedTelemetry
+    }
+}
+
+public nonisolated struct MeticulousSetpointData: Codable, Sendable {
+    public let temperature: Double?
+    public let flow: Double?
+    public let pressure: Double?
+
+    public init(temperature: Double? = 93.0, flow: Double? = 0.0, pressure: Double? = 0.0) {
+        self.temperature = temperature
+        self.flow = flow
+        self.pressure = pressure
+    }
+}
+
+public nonisolated struct MeticulousStatusData: Codable, Sendable {
+    public let name: String
+    public let sensors: MeticulousSensorData
+    public let time: Int
+    public let profileTime: Int
+    public let profile: String
+    public let loadedProfile: String
+    public let id: String
+    public let state: String
+    public let extracting: Bool
+    public let setpoints: MeticulousSetpointData
+
+    public init(
+        name: String = "Idle",
+        sensors: MeticulousSensorData = MeticulousSensorData(),
+        time: Int = 0,
+        profileTime: Int = 0,
+        profile: String = "Default Profile",
+        loadedProfile: String = "Default Profile",
+        id: String = "default-lever-01",
+        state: String = "idle",
+        extracting: Bool = false,
+        setpoints: MeticulousSetpointData = MeticulousSetpointData()
+    ) {
+        self.name = name
+        self.sensors = sensors
+        self.time = time
+        self.profileTime = profileTime
+        self.profile = profile
+        self.loadedProfile = loadedProfile
+        self.id = id
+        self.state = state
+        self.extracting = extracting
+        self.setpoints = setpoints
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, sensors, time, profile, id, state, extracting, setpoints
+        case profileTime = "profile_time"
+        case loadedProfile = "loaded_profile"
+    }
+}
+
+// MARK: - History Response Envelopes
+
 public nonisolated struct MeticulousHistoryResponse: Codable, Sendable {
     public let history: [MeticulousHistoryEntry]
 
@@ -14,22 +288,67 @@ public nonisolated struct MeticulousHistoryResponse: Codable, Sendable {
     }
 }
 
-// MARK: - History Entry
+public nonisolated struct MeticulousHistoryListingResponse: Codable, Sendable {
+    public let history: [MeticulousHistoryListingEntry]
+
+    public init(history: [MeticulousHistoryListingEntry]) {
+        self.history = history
+    }
+}
+
+// MARK: - History Entries (Listing vs Telemetry)
+
+public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, Sendable {
+    public let id: String
+    public let dbKey: Int?
+    public let time: Int64
+    public let file: String?
+    public let name: String
+    public let profile: Profile
+    public let data: [MeticulousDataPoint]? // strictly null in GET /history listings
+
+    public init(
+        id: String,
+        dbKey: Int,
+        time: Int64,
+        name: String,
+        profile: Profile
+    ) {
+        self.id = id
+        self.dbKey = dbKey
+        self.time = time
+        self.file = nil
+        self.name = name
+        self.profile = profile
+        self.data = nil
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case dbKey = "db_key"
+        case time
+        case file
+        case name
+        case profile
+        case data
+    }
+}
+
 public nonisolated struct MeticulousHistoryEntry: Codable, Identifiable, Sendable {
     public let id: String
     public let dbKey: Int?
     public let time: Int64
     public let file: String?
     public let name: String
-    public let profile: MeticulousProfile
+    public let profile: Profile
     public let data: [MeticulousDataPoint]?
 
     public init(
         id: String,
-        dbKey: Int? = 1,
+        dbKey: Int = 1,
         time: Int64,
         name: String,
-        profile: MeticulousProfile,
+        profile: Profile,
         data: [MeticulousDataPoint]? = nil
     ) {
         self.id = id
@@ -50,53 +369,75 @@ public nonisolated struct MeticulousHistoryEntry: Codable, Identifiable, Sendabl
         case profile
         case data
     }
-
-    /// Returns a lightweight copy for listing queries (dump_data: false)
-    public func withoutData() -> MeticulousHistoryEntry {
-        MeticulousHistoryEntry(
-            id: self.id,
-            dbKey: self.dbKey,
-            time: self.time,
-            name: self.name,
-            profile: self.profile,
-            data: nil
-        )
-    }
 }
 
-// MARK: - Profile Definition
-public nonisolated struct MeticulousProfile: Codable, Sendable {
-    public let name: String
-    public let temperature: Double?
-    public let dbKey: Int?
+// MARK: - Telemetry Data Points & Synthetic Sensors
 
-    public init(name: String, temperature: Double? = 93.0, dbKey: Int? = 1) {
-        self.name = name
-        self.temperature = temperature
-        self.dbKey = dbKey
+public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
+    public let external1: Double
+    public let external2: Double
+    public let barUp: Double
+    public let barMidUp: Double
+    public let barMidDown: Double
+    public let barDown: Double
+    public let tube: Double
+    public let valve: Double
+    public let motorPosition: Double
+    public let motorSpeed: Double
+    public let motorPower: Double
+    public let motorCurrent: Double
+    public let bandheaterPower: Double
+    public let preassureSensor: Double
+    public let adc0: Double
+    public let adc1: Double
+    public let adc2: Double
+    public let adc3: Double
+    public let waterStatus: Bool
+
+    public init(temperature: Double, pressure: Double) {
+        self.external1 = temperature.sanitizedTelemetry
+        self.external2 = temperature.sanitizedTelemetry
+        self.barUp = temperature.sanitizedTelemetry
+        self.barMidUp = temperature.sanitizedTelemetry
+        self.barMidDown = temperature.sanitizedTelemetry
+        self.barDown = temperature.sanitizedTelemetry
+        self.tube = temperature.sanitizedTelemetry
+        self.valve = temperature.sanitizedTelemetry
+        self.motorPosition = 100.0
+        self.motorSpeed = 0.0
+        self.motorPower = 0.0
+        self.motorCurrent = 0.0
+        self.bandheaterPower = 0.0
+        self.preassureSensor = pressure.sanitizedTelemetry
+        self.adc0 = 0.0
+        self.adc1 = 0.0
+        self.adc2 = 0.0
+        self.adc3 = 0.0
+        self.waterStatus = true
     }
 
     enum CodingKeys: String, CodingKey {
-        case name
-        case temperature
-        case dbKey = "db_key"
+        case external1 = "external_1"
+        case external2 = "external_2"
+        case barUp = "bar_up"
+        case barMidUp = "bar_mid_up"
+        case barMidDown = "bar_mid_down"
+        case barDown = "bar_down"
+        case tube, valve
+        case motorPosition = "motor_position"
+        case motorSpeed = "motor_speed"
+        case motorPower = "motor_power"
+        case motorCurrent = "motor_current"
+        case bandheaterPower = "bandheater_power"
+        case preassureSensor = "preassure_sensor"
+        case adc0 = "adc_0"
+        case adc1 = "adc_1"
+        case adc2 = "adc_2"
+        case adc3 = "adc_3"
+        case waterStatus = "water_status"
     }
 }
 
-// MARK: - Extraction Data Point
-public nonisolated struct MeticulousDataPoint: Codable, Sendable {
-    public let time: Int
-    public let status: String
-    public let shot: MeticulousShotTelemetry
-
-    public init(time: Int, status: String = "extracting", shot: MeticulousShotTelemetry) {
-        self.time = time
-        self.status = status
-        self.shot = shot
-    }
-}
-
-// MARK: - Shot Telemetry Values
 public nonisolated struct MeticulousShotTelemetry: Codable, Sendable {
     public let pressure: Double
     public let flow: Double
@@ -111,11 +452,11 @@ public nonisolated struct MeticulousShotTelemetry: Codable, Sendable {
         temperature: Double,
         gravimetricFlow: Double
     ) {
-        self.pressure = pressure
-        self.flow = flow
-        self.weight = weight
-        self.temperature = temperature
-        self.gravimetricFlow = gravimetricFlow
+        self.pressure = pressure.sanitizedTelemetry
+        self.flow = flow.sanitizedTelemetry
+        self.weight = weight.sanitizedTelemetry
+        self.temperature = temperature.sanitizedTelemetry
+        self.gravimetricFlow = gravimetricFlow.sanitizedTelemetry
     }
 
     enum CodingKeys: String, CodingKey {
@@ -124,5 +465,19 @@ public nonisolated struct MeticulousShotTelemetry: Codable, Sendable {
         case weight
         case temperature
         case gravimetricFlow = "gravimetric_flow"
+    }
+}
+
+public nonisolated struct MeticulousDataPoint: Codable, Sendable {
+    public let time: Int
+    public let status: String
+    public let shot: MeticulousShotTelemetry
+    public let sensors: MeticulousDataPointSensors
+
+    public init(time: Int, status: String = "extracting", shot: MeticulousShotTelemetry, sensors: MeticulousDataPointSensors) {
+        self.time = time
+        self.status = status
+        self.shot = shot
+        self.sensors = sensors
     }
 }
