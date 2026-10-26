@@ -327,7 +327,6 @@ public actor MeticulousServer {
         
         // 4b. Ingestion & Telemetry History Endpoint
         if path.hasPrefix("/api/v1/history") {
-            // Check for specific requested shot ID in query param or body
             var requestedId: String? = nil
             if let idRange = request.range(of: "\"ids\":[\"") {
                 let rest = request[idRange.upperBound...]
@@ -351,7 +350,6 @@ public actor MeticulousServer {
                 }
             }
             
-            // SANDBOX EXPERIMENT: Load all recent shots with FULL telemetry data!
             let candidateURLs = fetchCandidateShotURLs(maxCeiling: 5)
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
@@ -418,11 +416,9 @@ public actor MeticulousServer {
     }
 
     /// Loads and fully decodes a single shot file for full 10 Hz telemetry detail.
+    /// Dual-reader: accepts both canonical `.shotlog` and legacy `.json`.
     private func loadSingleDetailedShotEntry(forId requestedId: String?) -> MeticulousHistoryEntry? {
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return nil
-        }
-        let shotLogsURL = documentsURL.appendingPathComponent("ShotLogs")
+        let shotLogsURL = ShotStorageLocator.activeDirectory()
 
         guard let fileURLs = try? FileManager.default.contentsOfDirectory(
             at: shotLogsURL,
@@ -432,9 +428,12 @@ public actor MeticulousServer {
             return nil
         }
 
-        // Sort chronologically descending purely by filename
-        let jsonURLs = fileURLs
-            .filter { $0.pathExtension.lowercased() == "json" && $0.lastPathComponent.hasPrefix("shot_") }
+        // Dual-reader filter: .shotlog and legacy .json
+        let shotURLs = fileURLs
+            .filter {
+                let ext = $0.pathExtension.lowercased()
+                return (ext == "shotlog" || ext == "json") && $0.lastPathComponent.hasPrefix("shot_")
+            }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
 
         var targetURL: URL? = nil
@@ -442,7 +441,7 @@ public actor MeticulousServer {
         // 1. Fast match: lookup by 8-character UUID prefix in filename
         if let requestedId = requestedId {
             let shortId = String(requestedId.prefix(8))
-            targetURL = jsonURLs.first { $0.lastPathComponent.localizedCaseInsensitiveContains(shortId) }
+            targetURL = shotURLs.first { $0.lastPathComponent.localizedCaseInsensitiveContains(shortId) }
         }
 
         let decoder = JSONDecoder()
@@ -450,7 +449,7 @@ public actor MeticulousServer {
 
         // 2. Fallback: Check lightweight header if filename match was not found
         if targetURL == nil, let requestedId = requestedId {
-            for url in jsonURLs {
+            for url in shotURLs {
                 if let data = try? Data(contentsOf: url),
                    let header = try? decoder.decode(ShotRecordListingHeader.self, from: data),
                    header.id == requestedId {
@@ -462,7 +461,7 @@ public actor MeticulousServer {
 
         // 3. Fallback: Most recent file if no ID specified
         if targetURL == nil {
-            targetURL = jsonURLs.first
+            targetURL = shotURLs.first
         }
 
         guard let url = targetURL,
@@ -480,11 +479,9 @@ public actor MeticulousServer {
     /// Selects candidate shot URLs using a robust operational window:
     /// Any shots pulled within the last 48 hours, falling back to the 5 most recent pulls,
     /// with a strict ceiling of 20 shots.
+    /// Dual-reader: accepts both canonical `.shotlog` and legacy `.json`.
     private func fetchCandidateShotURLs(maxCeiling: Int = 20) -> [URL] {
-        guard let documentsURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
-            return []
-        }
-        let shotLogsURL = documentsURL.appendingPathComponent("ShotLogs")
+        let shotLogsURL = ShotStorageLocator.activeDirectory()
         
         guard let fileURLs = try? FileManager.default.contentsOfDirectory(
             at: shotLogsURL,
@@ -494,9 +491,12 @@ public actor MeticulousServer {
             return []
         }
         
-        // Chronologically descending by filename (ISO-8601 alphabetical ordering)
+        // Dual-reader filter: .shotlog and legacy .json
         let sorted = fileURLs
-            .filter { $0.pathExtension.lowercased() == "json" && $0.lastPathComponent.hasPrefix("shot_") }
+            .filter {
+                let ext = $0.pathExtension.lowercased()
+                return (ext == "shotlog" || ext == "json") && $0.lastPathComponent.hasPrefix("shot_")
+            }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
         
         guard !sorted.isEmpty else { return [] }

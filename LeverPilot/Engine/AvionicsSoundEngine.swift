@@ -89,7 +89,7 @@ public final class AvionicsSoundEngine {
             
             // If output is stereo non-interleaved, duplicate channel 0 to channel 1
             if ablPointer.count > 1, let secondBuffer = ablPointer[1].mData?.assumingMemoryBound(to: Float.self) {
-                secondBuffer.assign(from: ptr, count: Int(frameCount))
+                secondBuffer.update(from: ptr, count: Int(frameCount))
             }
             
             return noErr

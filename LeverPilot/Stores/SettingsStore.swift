@@ -28,6 +28,11 @@ public final class SettingsStore {
         didSet { defaults.set(deadFlowSustainDuration, forKey: "settings.deadFlowSustainDuration") }
     }
     
+    // MARK: - Telemetry Storage & Cloud Sync
+    public var isICloudSyncEnabled: Bool {
+        didSet { defaults.set(isICloudSyncEnabled, forKey: "settings.isICloudSyncEnabled") }
+    }
+    
     // MARK: - Meticulous Machine Emulation Server
     public var enableMeticulousServer: Bool {
         didSet { defaults.set(enableMeticulousServer, forKey: "settings.enableMeticulousServer") }
@@ -55,6 +60,7 @@ public final class SettingsStore {
         self.autoStartPressure = defaults.object(forKey: "settings.autoStartPressure") as? Double ?? 0.5
         self.deadFlowThreshold = defaults.object(forKey: "settings.deadFlowThreshold") as? Double ?? 0.15
         self.deadFlowSustainDuration = defaults.object(forKey: "settings.deadFlowSustainDuration") as? Double ?? 2.0
+        self.isICloudSyncEnabled = defaults.object(forKey: "settings.isICloudSyncEnabled") as? Bool ?? true
         self.enableMeticulousServer = defaults.object(forKey: "settings.enableMeticulousServer") as? Bool ?? true
         self.meticulousPort = defaults.object(forKey: "settings.meticulousPort") as? Int ?? 8080
         self.traceLogging = defaults.bool(forKey: "settings.traceLogging")
@@ -66,6 +72,7 @@ public final class SettingsStore {
         autoStartPressure = 0.5
         deadFlowThreshold = 0.15
         deadFlowSustainDuration = 2.0
+        isICloudSyncEnabled = true
         enableMeticulousServer = true
         meticulousPort = 8080
         traceLogging = false
