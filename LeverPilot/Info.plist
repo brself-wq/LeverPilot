@@ -44,8 +44,7 @@
 			<key>UTTypeIcons</key>
 			<dict/>
 			<key>UTTypeIdentifier</key>
-			<string>com.brself.leverpilot.shotlog
-</string>
+			<string>com.brself.leverpilot.shotlog</string>
 			<key>UTTypeTagSpecification</key>
 			<dict>
 				<key>public.filename-extension</key>
