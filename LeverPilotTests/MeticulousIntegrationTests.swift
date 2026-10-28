@@ -503,4 +503,82 @@ final class MeticulousIntegrationTests: XCTestCase {
         let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
         XCTAssertEqual(httpResponse.statusCode, 200, "Client pong packet '3' must be acknowledged with HTTP 200")
     }
+    
+    // MARK: - Machine & Action Contract Tests (Slice 4 Red Tests)
+    
+    func test_server_action_tare_returnsSuccessTrue() async throws {
+        let server = MeticulousServer.shared
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Client taps "Tare Scale": POST /api/v1/action/tare
+        let url = URL(string: "http://127.0.0.1:\(testPort)/api/v1/action/tare")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(httpResponse.statusCode, 200)
+        
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        // THIS WILL FAIL (Red): Currently returns {"status":"ok"} without "success": true
+        XCTAssertEqual(json["success"] as? Bool, true, "Action endpoints must acknowledge with success: true")
+    }
+    
+    func test_server_action_preheat_safelyNoOpsWithSuccessTrue() async throws {
+        let server = MeticulousServer.shared
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Client taps "Preheat": POST /api/v1/action/preheat
+        let url = URL(string: "http://127.0.0.1:\(testPort)/api/v1/action/preheat")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(httpResponse.statusCode, 200)
+        
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        // THIS WILL FAIL (Red): Expected success: true
+        XCTAssertEqual(json["success"] as? Bool, true)
+    }
+    
+    func test_server_action_stop_safelyAcknowledges() async throws {
+        let server = MeticulousServer.shared
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        let url = URL(string: "http://127.0.0.1:\(testPort)/api/v1/action/stop")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(httpResponse.statusCode, 200)
+        
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(json["success"] as? Bool, true)
+    }
 }

@@ -626,9 +626,12 @@ public actor MeticulousServer {
             }
         }
 
-        // 6. Action, Hardware, Update, Sound, and Cloud Safe No-Op Stubs
+        // 6. Action, Hardware, Update, Sound, and Cloud Safe No-Op Stubs (Slice 4 Contract)
         if path.hasPrefix("/api/v1/action") {
-            return httpResponse(statusCode: 200, json: "{\"status\":\"ok\",\"allowed_actions\":[\"start\",\"stop\",\"tare\",\"reset\"]}")
+            let actionName = path.components(separatedBy: "/").last ?? ""
+            // Contract Invariant: Both legacy "status": "ok" and companion "success": true are satisfied
+            let json = "{\"status\":\"ok\",\"success\":true,\"action\":\"\(actionName)\",\"message\":\"manual_lever\"}"
+            return httpResponse(statusCode: 200, json: json)
         }
         if path.hasPrefix("/api/v1/update") {
             return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
