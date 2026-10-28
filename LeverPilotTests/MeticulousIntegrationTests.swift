@@ -284,4 +284,129 @@ final class MeticulousIntegrationTests: XCTestCase {
         XCTAssertEqual(historyArray.count, 20, "Default listing must cap at 20")
         XCTAssertNil(historyArray.first?["data"], "Summary listing must omit data array")
     }
+    
+    // MARK: - Profile Lifecycle Contract Tests (Slice 2 Red Tests)
+    
+    func test_server_profile_list_fullFalse_returnsLightweightDescriptorsWithoutStages() async throws {
+        let server = MeticulousServer.shared
+        let fullProfile = makeFixtureMultiStageProfile(id: "prof-stages-1", name: "Multi-Stage Test")
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [fullProfile] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Browsing picker: GET /api/v1/profile/list?full=false
+        let data = try await httpGet(path: "/api/v1/profile/list?full=false")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        
+        XCTAssertEqual(json.count, 1)
+        let first = json[0]
+        XCTAssertEqual(first["name"] as? String, "Multi-Stage Test")
+        XCTAssertEqual(first["id"] as? String, "prof-stages-1")
+        
+        // Invariant: full=false MUST NOT include the heavy stages array
+        XCTAssertNil(first["stages"], "full=false descriptor must omit the stages array")
+    }
+    
+    func test_server_profile_list_fullTrue_returnsCompleteStages() async throws {
+        let server = MeticulousServer.shared
+        let fullProfile = makeFixtureMultiStageProfile(id: "prof-stages-2", name: "Multi-Stage Full")
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [fullProfile] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Offline cache sync: GET /api/v1/profile/list?full=true
+        let data = try await httpGet(path: "/api/v1/profile/list?full=true")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        
+        XCTAssertEqual(json.count, 1)
+        let stages = try XCTUnwrap(json[0]["stages"] as? [[String: Any]], "full=true must include stages array")
+        XCTAssertEqual(stages.count, 2, "Expected 2 stages in full profile")
+    }
+    
+    func test_server_profile_load_validId_armsProfileForProfileLast() async throws {
+        let server = MeticulousServer.shared
+        let profA = makeFixtureMultiStageProfile(id: "prof-a", name: "Profile A")
+        let profB = makeFixtureMultiStageProfile(id: "prof-b", name: "Profile B")
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [profA, profB] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // 1. Initially, /profile/last returns the first catalog profile (Profile A)
+        let initialData = try await httpGet(path: "/api/v1/profile/last")
+        let initialJson = try XCTUnwrap(JSONSerialization.jsonObject(with: initialData) as? [String: Any])
+        let initialProfile = try XCTUnwrap(initialJson["profile"] as? [String: Any])
+        XCTAssertEqual(initialProfile["id"] as? String, "prof-a")
+        
+        // 2. Client selects Profile B via /profile/load/prof-b
+        let loadData = try await httpGet(path: "/api/v1/profile/load/prof-b")
+        let loadJson = try XCTUnwrap(JSONSerialization.jsonObject(with: loadData) as? [String: Any])
+        XCTAssertEqual(loadJson["id"] as? String, "prof-b")
+        
+        // 3. Invariant: subsequent /profile/last calls must now return Profile B
+        let afterData = try await httpGet(path: "/api/v1/profile/last")
+        let afterJson = try XCTUnwrap(JSONSerialization.jsonObject(with: afterData) as? [String: Any])
+        let activeProfile = try XCTUnwrap(afterJson["profile"] as? [String: Any])
+        XCTAssertEqual(activeProfile["id"] as? String, "prof-b", "Active profile pointer must switch to Profile B")
+    }
+    
+    func test_server_profile_load_missingId_returns404NotFound() async throws {
+        let server = MeticulousServer.shared
+        let profA = makeFixtureMultiStageProfile(id: "prof-a", name: "Profile A")
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [profA] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Attempting to load non-existent UUID
+        let url = URL(string: "http://127.0.0.1:\(testPort)/api/v1/profile/load/unknown-uuid")!
+        let (_, response) = try await URLSession.shared.data(for: URLRequest(url: url))
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        
+        // THIS WILL FAIL (Red): Currently MeticulousServer falls back to loadedProfiles.first and returns 200!
+        XCTAssertEqual(httpResponse.statusCode, 404, "Unknown profile ID must return 404 Not Found")
+    }
+    
+    // MARK: - Fixture Helper for Slice 2
+    
+    private func makeFixtureMultiStageProfile(id: String, name: String) -> Profile {
+        Profile(
+            name: name,
+            id: id,
+            author: "Tester",
+            authorId: "local",
+            temperature: 93.0,
+            finalWeight: 36.0,
+            stages: [
+                Stage(name: "Pre-infusion", key: "s1", type: .pressure, dynamics: Dynamics(points: [], over: .time)),
+                Stage(name: "Extraction", key: "s2", type: .pressure, dynamics: Dynamics(points: [], over: .time))
+            ]
+        )
+    }
 }

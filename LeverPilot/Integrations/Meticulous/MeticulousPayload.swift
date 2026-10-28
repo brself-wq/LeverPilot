@@ -215,6 +215,28 @@ public nonisolated struct MeticulousProfileShortIdent: Codable, Sendable {
     }
 }
 
+/// Lightweight descriptor returned by GET /api/v1/profile/list?full=false
+public nonisolated struct MeticulousProfileDescriptor: Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let author: String?
+    public let temperature: Double?
+
+    public init(id: String, name: String, author: String? = nil, temperature: Double? = nil) {
+        self.id = id
+        self.name = name
+        self.author = author
+        self.temperature = temperature
+    }
+
+    public init(profile: Profile) {
+        self.id = profile.id
+        self.name = profile.name
+        self.author = profile.author
+        self.temperature = profile.temperature
+    }
+}
+
 public nonisolated struct MeticulousDefaultProfilesResponse: Codable, Sendable {
     public let `default`: [Profile]
     public let community: [Profile]
