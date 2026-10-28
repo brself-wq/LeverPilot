@@ -7,59 +7,13 @@ import Foundation
 import Network
 import MeticulousProfile
 
-// MARK: - Lightweight Listing Model
-
-/// Fast decodable struct that extracts only shot header metadata,
-/// intentionally skipping heavy time-series `samples` and `profile_snapshot`.
-private nonisolated struct ShotRecordListingHeader: Decodable, Sendable {
-    let id: String
-    let brewTemperature: Double
-    let finalWeight: Double
-    let profileName: String
-    let timestamp: Date
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case brewTemperature = "brew_temperature"
-        case finalWeight = "final_weight"
-        case profileName = "profile_name"
-        case timestamp
-    }
-
-    nonisolated func toMeticulousListingEntry(dbKey: Int = 1) -> MeticulousHistoryListingEntry {
-        let profile = Profile(
-            name: profileName.isEmpty ? "LeverPilot Profile" : profileName,
-            id: id,
-            author: "LeverPilot",
-            authorId: "local",
-            temperature: brewTemperature,
-            finalWeight: finalWeight,
-            variables: [],
-            stages: []
-        )
-
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateStyle = .none
-        timeFormatter.timeStyle = .short
-        let timeStr = timeFormatter.string(from: timestamp)
-        let richTitle = "\(profileName.isEmpty ? "Extraction" : profileName) • \(String(format: "%.1fg", finalWeight)) (\(timeStr))"
-
-        return MeticulousHistoryListingEntry(
-            id: id,
-            dbKey: dbKey,
-            time: Int64(timestamp.timeIntervalSince1970),
-            name: richTitle,
-            profile: profile
-        )
-    }
-}
-
-/// Actor-isolated HTTP & Socket.IO loopback server emulating the Meticulous machine API.
-/// Serves recent shot history directly from disk on demand with re-entrancy protection.
+/// Actor-isolated HTTP & Socket.IO loopback/LAN server emulating the Meticulous machine API.
+/// Serves shot history and profiles directly from memory or disk with strict read-only protection.
 public actor MeticulousServer {
     public static let shared = MeticulousServer()
 
     public typealias ProfileProvider = @Sendable () async -> [Profile]
+    public typealias ShotProvider = @Sendable () async -> [ShotRecord]
 
     public private(set) var isRunning: Bool = false
     public private(set) var serverPort: UInt16 = 8080
@@ -70,6 +24,7 @@ public actor MeticulousServer {
     private var hasAckedSocketIONamespace: Bool = false
     private var socketIOPollCount: Int = 0
     private var profileProvider: ProfileProvider?
+    private var shotProvider: ShotProvider?
 
     private init() {}
 
@@ -79,10 +34,12 @@ public actor MeticulousServer {
         port: Int,
         isEnabled: Bool,
         isTraceLoggingEnabled: Bool,
-        profileProvider: ProfileProvider? = nil
+        profileProvider: ProfileProvider? = nil,
+        shotProvider: ShotProvider? = nil
     ) {
         MeticulousTraceLogger.isEnabled = isTraceLoggingEnabled
         self.profileProvider = profileProvider
+        self.shotProvider = shotProvider
         let targetPort = UInt16(clamping: port)
         
         guard isEnabled else {
@@ -96,7 +53,6 @@ public actor MeticulousServer {
             return
         }
 
-        // Re-entrancy guard: if already running or currently negotiating startup on this port, do nothing
         if serverPort == targetPort && (isRunning || isStarting) {
             MeticulousTraceLogger.log("[Server] configure ignored: already \(isRunning ? "running" : "starting") on port \(port)")
             return
@@ -225,33 +181,97 @@ public actor MeticulousServer {
         }
 
         connection.start(queue: .global(qos: .userInteractive))
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, isComplete, error in
+        accumulateRequestData(connection: connection, endpoint: endpoint, buffer: Data())
+    }
+
+    /// Recursively accumulates TCP stream data until HTTP headers and any declared
+    /// Content-Length payload are fully received, eliminating partial packet truncation bugs.
+    private func accumulateRequestData(connection: NWConnection, endpoint: String, buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] newData, _, isComplete, error in
             Task { [weak self] in
-                await self?.processIncomingRequest(connection: connection, endpoint: endpoint, data: data, isComplete: isComplete, error: error)
+                guard let self = self else { return }
+
+                var currentBuffer = buffer
+                if let newData = newData, !newData.isEmpty {
+                    currentBuffer.append(newData)
+                }
+
+                if let error = error {
+                    MeticulousTraceLogger.log("[Connection \(endpoint)] Read error: \(error)")
+                    connection.cancel()
+                    return
+                }
+
+                guard let requestString = String(data: currentBuffer, encoding: .utf8) else {
+                    if isComplete {
+                        connection.cancel()
+                    }
+                    return
+                }
+
+                // Check if HTTP header delimiter has arrived
+                if let delimiterRange = requestString.range(of: "\r\n\r\n") {
+                    let headerString = String(requestString[..<delimiterRange.lowerBound])
+                    let expectedBodyLength = self.parseContentLength(from: headerString)
+                    
+                    let bodyStartIndex = delimiterRange.upperBound
+                    let receivedBodyLength = requestString[bodyStartIndex...].utf8.count
+
+                    if receivedBodyLength >= expectedBodyLength || isComplete {
+                        await self.processIncomingRequest(
+                            connection: connection,
+                            endpoint: endpoint,
+                            requestString: requestString
+                        )
+                        return
+                    }
+                }
+
+                if isComplete {
+                    await self.processIncomingRequest(
+                        connection: connection,
+                        endpoint: endpoint,
+                        requestString: requestString
+                    )
+                } else {
+                    self.accumulateRequestData(connection: connection, endpoint: endpoint, buffer: currentBuffer)
+                }
             }
         }
     }
 
-    private func processIncomingRequest(connection: NWConnection, endpoint: String, data: Data?, isComplete: Bool, error: NWError?) async {
-        guard let data = data, let request = String(data: data, encoding: .utf8) else {
-            if let error = error {
-                MeticulousTraceLogger.log("[Connection \(endpoint)] Read error: \(error)")
+    private func parseContentLength(from headers: String) -> Int {
+        for line in headers.components(separatedBy: "\r\n") {
+            let lower = line.lowercased()
+            if lower.hasPrefix("content-length:") {
+                let parts = line.components(separatedBy: ":")
+                if parts.count >= 2,
+                   let len = Int(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)) {
+                    return len
+                }
             }
-            connection.cancel()
-            return
         }
+        return 0
+    }
 
-        let responseData = await route(request: request, endpoint: endpoint)
+    private func processIncomingRequest(connection: NWConnection, endpoint: String, requestString: String) async {
+        let responseData = await route(request: requestString, endpoint: endpoint)
         
-        connection.send(content: responseData, isComplete: true, completion: .contentProcessed({ sendError in
-            if let sendError = sendError {
-                MeticulousTraceLogger.log("[Connection \(endpoint)] Send error: \(sendError)")
-                connection.cancel()
-            } else {
-                MeticulousTraceLogger.log("[Connection \(endpoint)] Send finished cleanly (\(responseData.count) bytes)")
-                connection.cancel()
-            }
-        }))
+        // Use .finalMessage with isComplete: true so the TCP stack sends a graceful FIN
+        // only after the entire buffer is transmitted, rather than aborting in-flight packets with RST.
+        connection.send(
+            content: responseData,
+            contentContext: .finalMessage,
+            isComplete: true,
+            completion: .contentProcessed({ sendError in
+                if let sendError = sendError {
+                    MeticulousTraceLogger.log("[Connection \(endpoint)] Send error: \(sendError)")
+                    connection.cancel()
+                } else {
+                    MeticulousTraceLogger.log("[Connection \(endpoint)] Send finished cleanly (\(responseData.count) bytes)")
+                }
+            })
+        )
     }
 
     // MARK: - HTTP & Socket.IO Routing
@@ -269,9 +289,11 @@ public actor MeticulousServer {
         }
 
         let method = parts[0]
-        let path = parts[1]
+        let rawPath = parts[1]
+        
+        let urlComponents = URLComponents(string: "http://localhost" + rawPath)
+        let path = urlComponents?.path ?? rawPath
 
-        // Record incoming client activity to update transponder state
         Task { @MainActor in
             MeticulousTransponder.shared.recordActivity()
         }
@@ -287,7 +309,7 @@ public actor MeticulousServer {
                 return httpResponse(statusCode: 200, text: "ok")
             }
 
-            if !path.contains("sid=") {
+            if !rawPath.contains("sid=") {
                 self.activeSessionId = "bb\(Int.random(in: 1000...9999))"
                 self.hasAckedSocketIONamespace = false
                 self.socketIOPollCount = 0
@@ -301,23 +323,24 @@ public actor MeticulousServer {
                 MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Socket.IO Connect (40)")
                 return httpResponse(statusCode: 200, text: "40{\"sid\":\"\(activeSessionId)\"}")
             } else {
-                // Hold Engine.IO poll for 2.5s to emit Socket.IO status frames
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 self.socketIOPollCount += 1
 
-                // Emits real Socket.IO events to turn Metic's connection indicator green
                 if self.socketIOPollCount % 2 == 1 {
-                    let status = MeticulousStatusData()
+                    let lastProfile = await resolveLastActiveProfile()
+                    let status = MeticulousStatusData(
+                        profile: lastProfile?.name ?? "Default Profile",
+                        loadedProfile: lastProfile?.name ?? "Default Profile",
+                        id: lastProfile?.id ?? "default-lever-01"
+                    )
                     if let data = try? JSONEncoder().encode(status),
                        let json = String(data: data, encoding: .utf8) {
-                        MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Socket.IO status (42)")
                         return httpResponse(statusCode: 200, text: "42[\"status\",\(json)]")
                     }
                 } else {
                     let sensors = MeticulousSensorData()
                     if let data = try? JSONEncoder().encode(sensors),
                        let json = String(data: data, encoding: .utf8) {
-                        MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Socket.IO sensors (42)")
                         return httpResponse(statusCode: 200, text: "42[\"sensors\",\(json)]")
                     }
                 }
@@ -330,104 +353,158 @@ public actor MeticulousServer {
             let info = MeticulousDeviceInfo()
             if let encoded = try? JSONEncoder().encode(info),
                let jsonString = String(data: encoded, encoding: .utf8) {
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 /api/v1/machine serving DeviceInfo")
                 return httpResponse(statusCode: 200, json: jsonString)
             }
         }
 
-        // 3b. Machine Settings Contract
+        // 3b. Machine Settings Contract (GET read, POST safe acknowledge)
         if path.hasPrefix("/api/v1/settings") {
             let settings = MeticulousSettings()
             if let encoded = try? JSONEncoder().encode(settings),
                let jsonString = String(data: encoded, encoding: .utf8) {
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 /api/v1/settings")
                 return httpResponse(statusCode: 200, json: jsonString)
             }
         }
         
-        // 4. History Stats & Last Shot (Must precede generic /api/v1/history)
-        if path.hasPrefix("/api/v1/history/stats") {
-            let count = fetchCandidateShotURLs().count
-            let statsPayload = """
-            {"totalSavedShots":\(count),"total_shots":\(count),"shots_today":1,"byProfile":[]}
-            """
-            MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 /api/v1/history/stats (count: \(count))")
-            return httpResponse(statusCode: 200, json: statsPayload)
+        // 4a. Live Current Extraction Introspection (Returns null when idle / not broadcasting)
+        if path.hasPrefix("/api/v1/history/current") {
+            return httpResponse(statusCode: 200, json: "null")
         }
         
+        // 4b. Dynamic History Statistics
+        if path.hasPrefix("/api/v1/history/stats") {
+            let allShots = await resolveActiveShots()
+            var countsByProfile: [String: Int] = [:]
+            for s in allShots {
+                countsByProfile[s.profileName, default: 0] += 1
+            }
+            let profileStats = countsByProfile.map { name, count in
+                MeticulousProfileStat(name: name, count: count, profileVersions: 1)
+            }.sorted { $0.count > $1.count }
+            
+            let stats = MeticulousHistoryStats(totalSavedShots: allShots.count, byProfile: profileStats)
+            if let encoded = try? JSONEncoder().encode(stats),
+               let jsonString = String(data: encoded, encoding: .utf8) {
+                return httpResponse(statusCode: 200, json: jsonString)
+            }
+            return httpResponse(statusCode: 200, json: "{\"totalSavedShots\":0,\"byProfile\":[]}")
+        }
+        
+        // 4c. Historical Text Search Endpoint
+        if path.hasPrefix("/api/v1/history/search") {
+            let searchFilter = urlComponents?.queryItems?.first(where: { $0.name == "query" })?.value?.lowercased() ?? ""
+            let allShots = await resolveActiveShots()
+            let catalog = await resolveActiveProfiles()
+            let matched = allShots.filter { shot in
+                if searchFilter.isEmpty { return true }
+                return shot.profileName.lowercased().contains(searchFilter) || shot.id.lowercased().contains(searchFilter)
+            }
+            let listingEntries = matched.map { record in
+                let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
+                return record.toMeticulousListingEntry(dbKey: stableKey, catalog: catalog)
+            }
+            let response = MeticulousHistoryListingResponse(history: listingEntries)
+            if let encoded = try? JSONEncoder().encode(response),
+               let jsonString = String(data: encoded, encoding: .utf8) {
+                return httpResponse(statusCode: 200, json: jsonString)
+            }
+        }
+        
+        // 4d. Last Completed Shot
         if path.hasPrefix("/api/v1/history/last") {
-            if let lastShot = loadSingleDetailedShotEntry(forId: nil) {
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 /api/v1/history/last serving '\(lastShot.id)'")
-                if let encoded = try? JSONEncoder().encode(lastShot),
+            let allShots = await resolveActiveShots()
+            let catalog = await resolveActiveProfiles()
+            if let lastShot = allShots.first {
+                let entry = lastShot.toMeticulousHistoryEntry(dbKey: 1, catalog: catalog)
+                if let encoded = try? JSONEncoder().encode(entry),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             }
-            return httpResponse(statusCode: 200, json: "{}")
+            return httpResponse(statusCode: 200, json: "null")
         }
         
-        // 4b. Dual History Ingestion & Telemetry Endpoint
+        // 4e. Shot Rating Safe No-Op Stubs
+        if path.hasPrefix("/api/v1/history/rating") {
+            let shotId = path.components(separatedBy: "/").last ?? "1"
+            let stubResponse = "{\"status\":\"ok\",\"shot_id\":\(shotId),\"rating\":null}"
+            return httpResponse(statusCode: 200, json: stubResponse)
+        }
+        
+        // 4f. Full History Query & Ingestion Engine
+        // Schema Invariant:
+        // - GET /api/v1/history -> Short listing (data: nil)
+        // - POST /api/v1/history -> Full telemetry (data: [MeticulousDataPoint])
         if path.hasPrefix("/api/v1/history") {
-            // Check if a specific single shot is requested by ID
-            var requestedId: String? = nil
-            if let idRange = request.range(of: "\"ids\":[\"") {
-                let rest = request[idRange.upperBound...]
-                if let endQuote = rest.firstIndex(of: "\"") {
-                    requestedId = String(rest[..<endQuote])
-                }
-            } else if let idRange = request.range(of: "id=") {
-                let rest = request[idRange.upperBound...]
-                let end = rest.firstIndex(where: { $0 == "&" || $0 == " " || $0 == "\r" }) ?? rest.endIndex
-                requestedId = String(rest[..<end])
-            }
+            let allShots = await resolveActiveShots()
+            let catalog = await resolveActiveProfiles()
             
-            if let requestedId = requestedId {
-                if let detailedEntry = loadSingleDetailedShotEntry(forId: requestedId) {
-                    MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Serving targeted shot '\(detailedEntry.id)'")
-                    let response = MeticulousHistoryResponse(history: [detailedEntry])
-                    if let encoded = try? JSONEncoder().encode(response),
-                       let jsonString = String(data: encoded, encoding: .utf8) {
-                        return httpResponse(statusCode: 200, json: jsonString)
-                    }
-                }
-            }
-            
-            let candidateURLs = fetchCandidateShotURLs(maxCeiling: 20)
-            
-            // GET: Return lightweight short listing (data: nil) with sequential db_key
             if method == "GET" {
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                var listingEntries: [MeticulousHistoryListingEntry] = []
+                let queryItems = urlComponents?.queryItems
+                let maxParam = queryItems?.first(where: { $0.name == "max_results" })?.value.flatMap(Int.init)
+                let ceiling = maxParam ?? 100
                 
-                for (idx, url) in candidateURLs.enumerated() {
-                    if let data = try? Data(contentsOf: url),
-                       let header = try? decoder.decode(ShotRecordListingHeader.self, from: data) {
-                        listingEntries.append(header.toMeticulousListingEntry(dbKey: idx + 1))
-                    }
+                let listingEntries = allShots.prefix(ceiling).enumerated().map { idx, record in
+                    record.toMeticulousListingEntry(dbKey: idx + 1, catalog: catalog)
                 }
                 
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Serving HistoryListingResponse (\(listingEntries.count) shots)")
                 let response = MeticulousHistoryListingResponse(history: listingEntries)
                 if let encoded = try? JSONEncoder().encode(response),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             } else {
-                // POST: Return full search telemetry (data: [HistoryDataPoint]) with sequential db_key
-                let decoder = JSONDecoder()
-                decoder.dateDecodingStrategy = .iso8601
-                var detailedEntries: [MeticulousHistoryEntry] = []
+                // POST: Always serve full telemetry (data: [MeticulousDataPoint]) so MeticAI's
+                // loadMachineHistory, historyMetrics, and shotsRead graph routes receive sample arrays.
+                let bodyData = extractHttpBody(from: request)
+                let params = (try? JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: bodyData ?? Data()))
+                    ?? MeticulousHistoryQueryParams()
                 
-                for (idx, url) in candidateURLs.prefix(5).enumerated() {
-                    if let data = try? Data(contentsOf: url),
-                       let record = try? decoder.decode(ShotRecord.self, from: data) {
-                        detailedEntries.append(record.toMeticulousHistoryEntry(dbKey: idx + 1))
+                var candidates = allShots
+                
+                // 1. Filter by specific IDs (case-insensitive UUID or prefix match)
+                if let requestedIDs = params.ids, !requestedIDs.isEmpty {
+                    let lowerSet = Set(requestedIDs.map { $0.lowercased() })
+                    candidates = candidates.filter { record in
+                        let lowerID = record.id.lowercased()
+                        return lowerSet.contains(lowerID) || lowerSet.contains(String(lowerID.prefix(8)))
                     }
                 }
                 
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Serving full HistoryResponse (\(detailedEntries.count) shots)")
-                let response = MeticulousHistoryResponse(history: detailedEntries)
+                // 2. Filter by Date Window
+                if let startStr = params.startDate, !startStr.isEmpty, let startDate = parseDateFilter(startStr) {
+                    candidates = candidates.filter { $0.timestamp >= startDate }
+                }
+                if let endStr = params.endDate, !endStr.isEmpty, let endDate = parseDateFilter(endStr) {
+                    candidates = candidates.filter { $0.timestamp <= endDate }
+                }
+                
+                // 3. Filter by Substring Query
+                if let textQuery = params.query?.lowercased(), !textQuery.isEmpty {
+                    candidates = candidates.filter {
+                        $0.profileName.lowercased().contains(textQuery) || $0.id.lowercased().contains(textQuery)
+                    }
+                }
+                
+                // 4. Sort Ordering
+                if params.sort == "asc" {
+                    candidates.sort { $0.timestamp < $1.timestamp }
+                } else {
+                    candidates.sort { $0.timestamp > $1.timestamp }
+                }
+                
+                // 5. Apply Limit Slicing
+                let ceiling = params.maxResults ?? candidates.count
+                let finalSlice = candidates.prefix(ceiling)
+                
+                // 6. Map with stable db_keys anchored to allShots
+                let detailed = finalSlice.map { record in
+                    let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
+                    return record.toMeticulousHistoryEntry(dbKey: stableKey, catalog: catalog)
+                }
+                
+                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Serving full telemetry (\(detailed.count) shots)")
+                let response = MeticulousHistoryResponse(history: detailed)
                 if let encoded = try? JSONEncoder().encode(response),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
@@ -437,48 +514,77 @@ public actor MeticulousServer {
             return httpResponse(statusCode: 200, json: "{\"history\":[]}")
         }
         
-        // 5. Profile Catalog Endpoint
+        // 5. Profile Catalog & Discovery Endpoints
         if path.hasPrefix("/api/v1/profile") {
             let loadedProfiles = await resolveActiveProfiles()
-            let primaryProfile = loadedProfiles.first ?? Profile(
-                name: "LeverPilot Default",
-                id: "default-lever-01",
-                author: "LeverPilot",
-                authorId: "local",
-                temperature: 93.0,
-                finalWeight: 40.0,
-                variables: [],
-                stages: []
-            )
-
+            
+            // 5a. Profile Last (Returns the profile of the most recently pulled shot)
             if path.contains("/last") {
-                let lastIdent = MeticulousLastProfileIdent(
-                    loadTime: Int(Date().timeIntervalSince1970 * 1000),
-                    profile: primaryProfile
-                )
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 /api/v1/profile/last serving '\(primaryProfile.name)'")
-                if let encoded = try? JSONEncoder().encode(lastIdent),
+                if let lastProfile = await resolveLastActiveProfile() {
+                    let allShots = await resolveActiveShots()
+                    let lastShotEpochMs = allShots.first.map { Int($0.timestamp.timeIntervalSince1970 * 1000) }
+                        ?? Int(Date().timeIntervalSince1970 * 1000)
+                    let lastIdent = MeticulousLastProfileIdent(
+                        loadTime: lastShotEpochMs,
+                        profile: lastProfile
+                    )
+                    if let encoded = try? JSONEncoder().encode(lastIdent),
+                       let jsonString = String(data: encoded, encoding: .utf8) {
+                        return httpResponse(statusCode: 200, json: jsonString)
+                    }
+                }
+                return httpResponse(statusCode: 404, text: "No Profiles Available")
+            }
+            
+            // 5b. Default Presets Discovery
+            if path.contains("/defaults") {
+                let response = MeticulousDefaultProfilesResponse(defaultProfiles: loadedProfiles, communityProfiles: [])
+                if let encoded = try? JSONEncoder().encode(response),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             }
 
+            // 5c. Profile List
             if path.contains("/list") || path == "/api/v1/profile" || path == "/api/v1/profile/" {
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 /api/v1/profile/list serving \(loadedProfiles.count) profiles")
                 if let encoded = try? JSONEncoder().encode(loadedProfiles),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             }
+            
+            // 5d. Load Profile Acknowledge (Read-only simulation)
+            if path.contains("/load") {
+                let requestedId = path.components(separatedBy: "/").last ?? ""
+                let targetProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(requestedId) == .orderedSame })
+                    ?? loadedProfiles.first
+                let ident = MeticulousProfileShortIdent(name: targetProfile?.name ?? "Profile", id: targetProfile?.id ?? requestedId)
+                if let encoded = try? JSONEncoder().encode(ident),
+                   let jsonString = String(data: encoded, encoding: .utf8) {
+                    return httpResponse(statusCode: 200, json: jsonString)
+                }
+            }
+            
+            // 5e. Profile Lookup by Exact ID (/api/v1/profile/get/:id or /api/v1/profile/:id)
+            let idComponent = path.components(separatedBy: "/").last ?? ""
+            if let matchedProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(idComponent) == .orderedSame }) {
+                if let encoded = try? JSONEncoder().encode(matchedProfile),
+                   let jsonString = String(data: encoded, encoding: .utf8) {
+                    return httpResponse(statusCode: 200, json: jsonString)
+                }
+            }
 
-            // Single profile response
-            if let encoded = try? JSONEncoder().encode(primaryProfile),
-               let jsonString = String(data: encoded, encoding: .utf8) {
-                return httpResponse(statusCode: 200, json: jsonString)
+            // 5f. Profile Safe Read-Only Stubs
+            if method == "POST" && path.contains("/save") {
+                let stubIdent = "{\"change_id\":\"\(UUID().uuidString)\"}"
+                return httpResponse(statusCode: 200, json: stubIdent)
+            }
+            if method == "DELETE" {
+                return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
             }
         }
 
-        // 6. Action, Update, Sound, and Hardware Safe No-Op Stubs
+        // 6. Action, Hardware, Update, Sound, and Cloud Safe No-Op Stubs
         if path.hasPrefix("/api/v1/action") {
             return httpResponse(statusCode: 200, json: "{\"status\":\"ok\",\"allowed_actions\":[\"start\",\"stop\",\"tare\",\"reset\"]}")
         }
@@ -489,6 +595,9 @@ public actor MeticulousServer {
             return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
         }
         if path.hasPrefix("/api/v1/machine/backlight") {
+            return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
+        }
+        if path.hasPrefix("/api/v1/machine/time") {
             return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
         }
         if path.hasPrefix("/api/v1/notifications") {
@@ -502,7 +611,7 @@ public actor MeticulousServer {
         return httpResponse(statusCode: 404, text: "Not Found")
     }
 
-    // MARK: - Profile Resolution
+    // MARK: - Dual-Source Resolution (In-Memory + Disk Fallback)
 
     private func resolveActiveProfiles() async -> [Profile] {
         if let provider = profileProvider {
@@ -514,76 +623,28 @@ public actor MeticulousServer {
         return []
     }
 
-    // MARK: - Disk Catalog Providers
-
-    /// Loads and fully decodes a single shot file for full 10 Hz telemetry detail.
-    /// Dual-reader: accepts both canonical `.shotlog` and legacy `.json`.
-    private func loadSingleDetailedShotEntry(forId requestedId: String?) -> MeticulousHistoryEntry? {
-        let shotLogsURL = ShotStorageLocator.activeDirectory()
-
-        guard let fileURLs = try? FileManager.default.contentsOfDirectory(
-            at: shotLogsURL,
-            includingPropertiesForKeys: nil,
-            options: .skipsHiddenFiles
-        ) else {
-            return nil
+    /// Resolves the profile used in the most recent shot, falling back to the first catalog profile.
+    private func resolveLastActiveProfile() async -> Profile? {
+        let catalog = await resolveActiveProfiles()
+        let shots = await resolveActiveShots()
+        if let lastShot = shots.first {
+            return lastShot.resolvedMeticulousProfile(from: catalog)
         }
-
-        // Dual-reader filter: .shotlog and legacy .json
-        let shotURLs = fileURLs
-            .filter {
-                let ext = $0.pathExtension.lowercased()
-                return (ext == "shotlog" || ext == "json") && $0.lastPathComponent.hasPrefix("shot_")
-            }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
-
-        var targetURL: URL? = nil
-
-        // 1. Fast match: lookup by 8-character UUID prefix in filename
-        if let requestedId = requestedId {
-            let shortId = String(requestedId.prefix(8))
-            targetURL = shotURLs.first { $0.lastPathComponent.localizedCaseInsensitiveContains(shortId) }
-        }
-
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-
-        // 2. Fallback: Check lightweight header if filename match was not found
-        if targetURL == nil, let requestedId = requestedId {
-            for url in shotURLs {
-                if let data = try? Data(contentsOf: url),
-                   let header = try? decoder.decode(ShotRecordListingHeader.self, from: data),
-                   header.id == requestedId {
-                    targetURL = url
-                    break
-                }
-            }
-        }
-
-        // 3. Fallback: Most recent file if no ID specified
-        if targetURL == nil {
-            targetURL = shotURLs.first
-        }
-
-        guard let url = targetURL,
-              let data = try? Data(contentsOf: url) else {
-            return nil
-        }
-
-        if let record = try? decoder.decode(ShotRecord.self, from: data) {
-            return record.toMeticulousHistoryEntry(dbKey: 1)
-        }
-
-        return nil
+        return catalog.first
     }
 
-    /// Selects candidate shot URLs using an operational window:
-    /// Any shots pulled within the last 48 hours, falling back to the 5 most recent pulls,
-    /// with a strict ceiling of 20 shots.
-    /// Dual-reader: accepts both canonical `.shotlog` and legacy `.json`.
-    private func fetchCandidateShotURLs(maxCeiling: Int = 20) -> [URL] {
+    private func resolveActiveShots() async -> [ShotRecord] {
+        if let provider = shotProvider {
+            let memoryShots = await provider()
+            if !memoryShots.isEmpty {
+                return memoryShots
+            }
+        }
+        return loadAllShotsFromDisk()
+    }
+
+    private func loadAllShotsFromDisk() -> [ShotRecord] {
         let shotLogsURL = ShotStorageLocator.activeDirectory()
-        
         guard let fileURLs = try? FileManager.default.contentsOfDirectory(
             at: shotLogsURL,
             includingPropertiesForKeys: nil,
@@ -591,34 +652,52 @@ public actor MeticulousServer {
         ) else {
             return []
         }
-        
-        // Dual-reader filter: .shotlog and legacy .json
+
         let sorted = fileURLs
             .filter {
                 let ext = $0.pathExtension.lowercased()
                 return (ext == "shotlog" || ext == "json") && $0.lastPathComponent.hasPrefix("shot_")
             }
             .sorted { $0.lastPathComponent > $1.lastPathComponent }
-        
-        guard !sorted.isEmpty else { return [] }
-        
-        // 48-hour cutoff prefix in UTC to match ISO-8601 filename ordering
-        let cutoffDate = Date().addingTimeInterval(-48 * 3600)
-        let isoFormatter = DateFormatter()
-        isoFormatter.dateFormat = "yyyy-MM-dd'T'HHmmss"
-        isoFormatter.locale = Locale(identifier: "en_US_POSIX")
-        isoFormatter.timeZone = TimeZone(secondsFromGMT: 0)
-        let cutoffPrefix = "shot_" + isoFormatter.string(from: cutoffDate)
-        
-        // Lexicographical string comparison: any file >= cutoffPrefix was created within 48h
-        let recent48hURLs = sorted.filter { $0.lastPathComponent >= cutoffPrefix }
-        
-        if !recent48hURLs.isEmpty {
-            return Array(recent48hURLs.prefix(maxCeiling))
-        } else {
-            // Fallback: If nothing was pulled in the last 48 hours, provide the 5 most recent
-            return Array(sorted.prefix(min(5, maxCeiling)))
+
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var records: [ShotRecord] = []
+
+        for url in sorted {
+            if let data = try? Data(contentsOf: url),
+               let record = try? decoder.decode(ShotRecord.self, from: data) {
+                records.append(record)
+            }
         }
+        return records
+    }
+
+    // MARK: - Parsing Helpers
+
+    private func extractHttpBody(from request: String) -> Data? {
+        guard let range = request.range(of: "\r\n\r\n") else { return nil }
+        let bodyString = String(request[range.upperBound...])
+        guard !bodyString.isEmpty else { return nil }
+        return bodyString.data(using: .utf8)
+    }
+
+    private func parseDateFilter(_ dateStr: String) -> Date? {
+        if let epoch = Double(dateStr) {
+            let seconds = epoch > 100_000_000_000 ? epoch / 1000.0 : epoch
+            return Date(timeIntervalSince1970: seconds)
+        }
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = iso.date(from: dateStr) { return d }
+        iso.formatOptions = [.withInternetDateTime]
+        if let d = iso.date(from: dateStr) { return d }
+        
+        let simple = DateFormatter()
+        simple.dateFormat = "yyyy-MM-dd"
+        simple.locale = Locale(identifier: "en_US_POSIX")
+        simple.timeZone = TimeZone(secondsFromGMT: 0)
+        return simple.date(from: dateStr)
     }
 
     // MARK: - HTTP Encoders
@@ -627,7 +706,7 @@ public actor MeticulousServer {
         let headers = [
             "HTTP/1.1 204 No Content",
             "Access-Control-Allow-Origin: *",
-            "Access-Control-Allow-Methods: GET, POST, OPTIONS",
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS, DELETE",
             "Access-Control-Allow-Headers: *",
             "Connection: close"
         ].joined(separator: "\r\n") + "\r\n\r\n"
@@ -640,7 +719,7 @@ public actor MeticulousServer {
             "HTTP/1.1 \(statusCode) OK",
             "Content-Type: application/json",
             "Access-Control-Allow-Origin: *",
-            "Access-Control-Allow-Methods: GET, POST, OPTIONS",
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS, DELETE",
             "Access-Control-Allow-Headers: *",
             "Connection: close",
             "Content-Length: \(json.utf8.count)"
@@ -654,7 +733,7 @@ public actor MeticulousServer {
             "HTTP/1.1 \(statusCode) OK",
             "Content-Type: text/plain; charset=UTF-8",
             "Access-Control-Allow-Origin: *",
-            "Access-Control-Allow-Methods: GET, POST, OPTIONS",
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS, DELETE",
             "Access-Control-Allow-Headers: *",
             "Connection: close",
             "Content-Length: \(text.utf8.count)"

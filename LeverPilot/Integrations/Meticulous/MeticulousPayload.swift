@@ -188,7 +188,7 @@ public nonisolated struct MeticulousSettings: Codable, Sendable {
     }
 }
 
-// MARK: - Last Profile Identifier
+// MARK: - Profile Identifiers & Envelopes
 
 public nonisolated struct MeticulousLastProfileIdent: Codable, Sendable {
     public let loadTime: Int
@@ -202,6 +202,92 @@ public nonisolated struct MeticulousLastProfileIdent: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case loadTime = "load_time"
         case profile
+    }
+}
+
+public nonisolated struct MeticulousProfileShortIdent: Codable, Sendable {
+    public let name: String
+    public let id: String
+
+    public init(name: String, id: String) {
+        self.name = name
+        self.id = id
+    }
+}
+
+public nonisolated struct MeticulousDefaultProfilesResponse: Codable, Sendable {
+    public let `default`: [Profile]
+    public let community: [Profile]
+
+    public init(defaultProfiles: [Profile] = [], communityProfiles: [Profile] = []) {
+        self.default = defaultProfiles
+        self.community = communityProfiles
+    }
+}
+
+// MARK: - History Query Parameters Contract
+
+public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
+    public let query: String?
+    public let ids: [String]?
+    public let startDate: String?
+    public let endDate: String?
+    public let orderBy: [String]?
+    public let sort: String?
+    public let maxResults: Int?
+    public let dumpData: Bool?
+
+    public init(
+        query: String? = nil,
+        ids: [String]? = nil,
+        startDate: String? = nil,
+        endDate: String? = nil,
+        orderBy: [String]? = nil,
+        sort: String? = nil,
+        maxResults: Int? = nil,
+        dumpData: Bool? = nil
+    ) {
+        self.query = query
+        self.ids = ids
+        self.startDate = startDate
+        self.endDate = endDate
+        self.orderBy = orderBy
+        self.sort = sort
+        self.maxResults = maxResults
+        self.dumpData = dumpData
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case query, ids, sort
+        case startDate = "start_date"
+        case endDate = "end_date"
+        case orderBy = "order_by"
+        case maxResults = "max_results"
+        case dumpData = "dump_data"
+    }
+}
+
+// MARK: - History Statistics Contract
+
+public nonisolated struct MeticulousHistoryStats: Codable, Sendable {
+    public let totalSavedShots: Int
+    public let byProfile: [MeticulousProfileStat]
+
+    public init(totalSavedShots: Int, byProfile: [MeticulousProfileStat]) {
+        self.totalSavedShots = totalSavedShots
+        self.byProfile = byProfile
+    }
+}
+
+public nonisolated struct MeticulousProfileStat: Codable, Sendable {
+    public let name: String
+    public let count: Int
+    public let profileVersions: Int
+
+    public init(name: String, count: Int, profileVersions: Int = 1) {
+        self.name = name
+        self.count = count
+        self.profileVersions = profileVersions
     }
 }
 

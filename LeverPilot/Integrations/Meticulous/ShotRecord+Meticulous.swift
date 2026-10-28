@@ -8,9 +8,19 @@ import MeticulousProfile
 
 extension ShotRecord {
     /// Resolves the effective `MeticulousProfile.Profile` for Meticulous endpoints,
-    /// preferring the immutable `profileSnapshot` captured during the shot,
-    /// or synthesizing a compliant fallback.
-    private nonisolated var resolvedMeticulousProfile: Profile {
+    /// preferring the immutable `profileSnapshot` (if it contains stages), then
+    /// matching from the active `ProfileStore` catalog, or synthesizing a fallback.
+    public nonisolated func resolvedMeticulousProfile(from catalog: [Profile] = []) -> Profile {
+        if let snapshot = profileSnapshot, !snapshot.stages.isEmpty {
+            return snapshot
+        }
+        if let matchedById = catalog.first(where: { $0.id.caseInsensitiveCompare(profileId) == .orderedSame }) {
+            return matchedById.sanitizedForHistory()
+        }
+        if !profileName.isEmpty,
+           let matchedByName = catalog.first(where: { $0.name.caseInsensitiveCompare(profileName) == .orderedSame }) {
+            return matchedByName.sanitizedForHistory()
+        }
         if let snapshot = profileSnapshot {
             return snapshot
         }
@@ -26,31 +36,52 @@ extension ShotRecord {
         )
     }
 
-    /// Formats the card title expected by companion apps (e.g. "Slinky • 36.2g (07:05 AM)").
-    private nonisolated var formattedDisplayTitle: String {
-        let timeFormatter = DateFormatter()
-        timeFormatter.dateStyle = .none
-        timeFormatter.timeStyle = .short
-        let timeStr = timeFormatter.string(from: timestamp)
-        return "\(profileName.isEmpty ? "Extraction" : profileName) • \(String(format: "%.1fg", finalWeight)) (\(timeStr))"
+    /// Clean, spec-compliant shot name matching the profile name.
+    private nonisolated var cleanShotName: String {
+        if !profileName.isEmpty {
+            return profileName
+        }
+        if let snapshotName = profileSnapshot?.name, !snapshotName.isEmpty {
+            return snapshotName
+        }
+        return "Extraction"
     }
 
     /// Maps a `ShotRecord` into a lightweight listing entry (data: nil) for `GET /api/v1/history`.
-    public nonisolated func toMeticulousListingEntry(dbKey: Int = 1) -> MeticulousHistoryListingEntry {
-        MeticulousHistoryListingEntry(
+    public nonisolated func toMeticulousListingEntry(
+        dbKey: Int = 1,
+        catalog: [Profile] = []
+    ) -> MeticulousHistoryListingEntry {
+        let resolvedProfile = resolvedMeticulousProfile(from: catalog)
+        return MeticulousHistoryListingEntry(
             id: id,
             dbKey: dbKey,
             time: Int64(timestamp.timeIntervalSince1970),
-            name: formattedDisplayTitle,
-            profile: resolvedMeticulousProfile
+            name: cleanShotName,
+            profile: resolvedProfile
         )
     }
 
     /// Maps an immutable LeverPilot `ShotRecord` and its 10 Hz telemetry series
     /// into the canonical payload structure expected by Meticulous REST endpoints (`POST /api/v1/history`).
-    public nonisolated func toMeticulousHistoryEntry(dbKey: Int = 1) -> MeticulousHistoryEntry {
+    public nonisolated func toMeticulousHistoryEntry(
+        dbKey: Int = 1,
+        catalog: [Profile] = []
+    ) -> MeticulousHistoryEntry {
+        let resolvedProfile = resolvedMeticulousProfile(from: catalog)
+        let stages = resolvedProfile.stages
+        
         let telemetryPoints: [MeticulousDataPoint] = samples.map { sample in
             let elapsedMs = Int((sample.timestamp * 1000.0).rounded())
+            
+            let stageStatus: String
+            if stages.indices.contains(sample.stageIndex) {
+                stageStatus = stages[sample.stageIndex].name
+            } else if let firstStage = stages.first {
+                stageStatus = firstStage.name
+            } else {
+                stageStatus = "extracting"
+            }
             
             let telemetry = MeticulousShotTelemetry(
                 pressure: sample.pressure,
@@ -67,7 +98,7 @@ extension ShotRecord {
             
             return MeticulousDataPoint(
                 time: elapsedMs,
-                status: "extracting",
+                status: stageStatus,
                 shot: telemetry,
                 sensors: sensors
             )
@@ -78,8 +109,8 @@ extension ShotRecord {
             dbKey: dbKey,
             // Strictly standard Unix epoch seconds (preserves 2026 date parity)
             time: Int64(timestamp.timeIntervalSince1970),
-            name: formattedDisplayTitle,
-            profile: resolvedMeticulousProfile,
+            name: cleanShotName,
+            profile: resolvedProfile,
             data: telemetryPoints
         )
     }

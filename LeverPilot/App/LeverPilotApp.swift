@@ -431,14 +431,18 @@ struct LeverPilotApp: App {
     }
     
     private func syncMeticulousServer() {
-        let store = profileStore
+        let pStore = profileStore
+        let sStore = shotRecordStore
         Task {
             await MeticulousServer.shared.configure(
                 port: settingsStore.meticulousPort,
                 isEnabled: settingsStore.enableMeticulousServer,
                 isTraceLoggingEnabled: settingsStore.traceLogging,
                 profileProvider: {
-                    await MainActor.run { store.profiles }
+                    await MainActor.run { pStore.profiles }
+                },
+                shotProvider: {
+                    await MainActor.run { sStore.shotRecords }
                 }
             )
         }
