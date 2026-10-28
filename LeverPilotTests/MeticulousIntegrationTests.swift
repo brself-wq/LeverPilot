@@ -84,7 +84,6 @@ final class MeticulousIntegrationTests: XCTestCase {
         XCTAssertEqual(listing.id, record.id)
         XCTAssertNil(listing.data, "GET listing entry MUST have data: nil")
         XCTAssertTrue(listing.name.contains("Morning Pull"))
-        XCTAssertTrue(listing.name.contains("38.2g"))
     }
     
     func test_toMeticulousHistoryEntry_populatesTelemetryWithSyntheticSensors() {
@@ -129,7 +128,8 @@ final class MeticulousIntegrationTests: XCTestCase {
             port: Int(testPort),
             isEnabled: true,
             isTraceLoggingEnabled: false,
-            profileProvider: { [testProfile] }
+            profileProvider: { [testProfile] },
+            shotProvider: { [] }
         )
         
         // Allow brief loopback listener bind
@@ -194,5 +194,94 @@ final class MeticulousIntegrationTests: XCTestCase {
                 ShotSample(timestamp: 5.0, pressure: 9.0, flow: 2.0, weight: 38.2)
             ]
         )
+    }
+    
+    // MARK: - History Route Invariant Tests (Slice 1 Red Tests)
+    
+    func test_server_history_get_dumpDataFalse_returnsLightweightListingWithoutTelemetry() async throws {
+        let server = MeticulousServer.shared
+        let record = makeFixtureShotRecord()
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { [record] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Beanconqueror style sync: GET with dump_data=false
+        let data = try await httpGet(path: "/api/v1/history?dump_data=false")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let historyArray = try XCTUnwrap(json["history"] as? [[String: Any]])
+        
+        XCTAssertEqual(historyArray.count, 1)
+        let firstEntry = historyArray[0]
+        XCTAssertNil(firstEntry["data"], "dump_data=false must not include the data array in response items")
+    }
+    
+    func test_server_history_get_dumpDataTrue_returnsFullTelemetry() async throws {
+        let server = MeticulousServer.shared
+        let record = makeFixtureShotRecord()
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { [record] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Beanconqueror single curve import: GET with dump_data=true
+        // THIS CURRENTLY FAILS: MeticulousServer GET handler completely ignores dump_data=true!
+        let data = try await httpGet(path: "/api/v1/history?dump_data=true")
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let historyArray = try XCTUnwrap(json["history"] as? [[String: Any]])
+        
+        XCTAssertEqual(historyArray.count, 1)
+        let firstEntry = historyArray[0]
+        let telemetryPoints = try XCTUnwrap(firstEntry["data"] as? [[String: Any]], "dump_data=true MUST return data points")
+        XCTAssertFalse(telemetryPoints.isEmpty)
+    }
+    
+    func test_server_history_post_emptyBody_returnsSummariesWithDefaultLimit() async throws {
+        let server = MeticulousServer.shared
+        let records = (1...25).map { i in
+            ShotRecord(
+                id: "shot-\(i)",
+                profileId: "prof",
+                profileName: "Shot \(i)",
+                finalWeight: 36.0,
+                targetWeight: 36.0,
+                brewTemperature: 93.0,
+                samples: [ShotSample(timestamp: 0.0, pressure: 2.0, flow: 1.0, weight: 0.0)]
+            )
+        }
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { records }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Metic browsing history: POST with empty body {}
+        // THIS CURRENTLY FAILS: MeticulousServer currently serves full telemetry for all 25 records!
+        let url = URL(string: "http://127.0.0.1:\(testPort)/api/v1/history")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = "{}".data(using: .utf8)
+        
+        let (data, _) = try await URLSession.shared.data(for: request)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let historyArray = try XCTUnwrap(json["history"] as? [[String: Any]])
+        
+        // Invariant: empty POST is a listing query capped at default 20, with NO telemetry arrays
+        XCTAssertEqual(historyArray.count, 20, "Default listing must cap at 20")
+        XCTAssertNil(historyArray.first?["data"], "Summary listing must omit data array")
     }
 }

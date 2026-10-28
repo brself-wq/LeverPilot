@@ -431,80 +431,101 @@ public actor MeticulousServer {
             return httpResponse(statusCode: 200, json: stubResponse)
         }
         
-        // 4f. Full History Query & Ingestion Engine
-        // Schema Invariant:
-        // - GET /api/v1/history -> Short listing (data: nil)
-        // - POST /api/v1/history -> Full telemetry (data: [MeticulousDataPoint])
+        // 4f. Full History Query & Ingestion Engine (Slice 1 Contract)
         if path.hasPrefix("/api/v1/history") {
             let allShots = await resolveActiveShots()
             let catalog = await resolveActiveProfiles()
+            let queryItems = urlComponents?.queryItems
             
-            if method == "GET" {
-                let queryItems = urlComponents?.queryItems
-                let maxParam = queryItems?.first(where: { $0.name == "max_results" })?.value.flatMap(Int.init)
-                let ceiling = maxParam ?? 100
-                
-                let listingEntries = allShots.prefix(ceiling).enumerated().map { idx, record in
-                    record.toMeticulousListingEntry(dbKey: idx + 1, catalog: catalog)
+            // Extract query parameters from either URL or POST body
+            var dumpDataParam: Bool? = nil
+            var maxResultsParam: Int? = nil
+            var requestedIDs: [String]? = nil
+            var startDateParam: String? = nil
+            var endDateParam: String? = nil
+            var textQueryParam: String? = nil
+            var sortParam: String? = nil
+            
+            // URL Query Parameter Parsing (GET & POST fallback)
+            if let dd = queryItems?.first(where: { $0.name == "dump_data" })?.value {
+                dumpDataParam = (dd.lowercased() == "true" || dd == "1")
+            }
+            if let maxStr = queryItems?.first(where: { $0.name == "max_results" || $0.name == "limit" })?.value {
+                maxResultsParam = Int(maxStr)
+            }
+            let urlIds = queryItems?.filter { $0.name == "ids[]" || $0.name == "ids" }.compactMap { $0.value }
+            if let urlIds = urlIds, !urlIds.isEmpty {
+                requestedIDs = urlIds
+            }
+            
+            // Body Parameter Parsing (POST)
+            if method == "POST", let bodyData = extractHttpBody(from: request), !bodyData.isEmpty {
+                // 1. Try decoding raw array of string IDs: ["id1", "id2"]
+                if let rawIds = try? JSONDecoder().decode([String].self, from: bodyData) {
+                    requestedIDs = rawIds
+                } else if let params = try? JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: bodyData) {
+                    if let d = params.dumpData { dumpDataParam = d }
+                    if let m = params.maxResults { maxResultsParam = m }
+                    if let ids = params.ids { requestedIDs = ids }
+                    if let s = params.startDate { startDateParam = s }
+                    if let e = params.endDate { endDateParam = e }
+                    if let q = params.query { textQueryParam = q }
+                    if let st = params.sort { sortParam = st }
                 }
-                
-                let response = MeticulousHistoryListingResponse(history: listingEntries)
+            }
+            
+            // Filtering Pipeline
+            var candidates = allShots
+            
+            if let ids = requestedIDs, !ids.isEmpty {
+                let lowerSet = Set(ids.map { $0.lowercased() })
+                candidates = candidates.filter { record in
+                    let lowerID = record.id.lowercased()
+                    return lowerSet.contains(lowerID) || lowerSet.contains(String(lowerID.prefix(8)))
+                }
+            }
+            if let startStr = startDateParam, let startDate = parseDateFilter(startStr) {
+                candidates = candidates.filter { $0.timestamp >= startDate }
+            }
+            if let endStr = endDateParam, let endDate = parseDateFilter(endStr) {
+                candidates = candidates.filter { $0.timestamp <= endDate }
+            }
+            if let textQuery = textQueryParam?.lowercased(), !textQuery.isEmpty {
+                candidates = candidates.filter {
+                    $0.profileName.lowercased().contains(textQuery) || $0.id.lowercased().contains(textQuery)
+                }
+            }
+            
+            if sortParam == "asc" {
+                candidates.sort { $0.timestamp < $1.timestamp }
+            } else {
+                candidates.sort { $0.timestamp > $1.timestamp }
+            }
+            
+            // Invariant: dump_data is TRUE if explicitly requested or if specific shot IDs were asked for.
+            let shouldDumpData = dumpDataParam ?? (requestedIDs != nil && !requestedIDs!.isEmpty)
+            
+            // Invariant: Summaries cap at 20 by default; Detail dumps cap at candidates count
+            let defaultCap = shouldDumpData ? candidates.count : 20
+            let ceiling = maxResultsParam ?? defaultCap
+            let finalSlice = candidates.prefix(ceiling)
+            
+            if shouldDumpData {
+                let detailed = finalSlice.map { record in
+                    let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
+                    return record.toMeticulousHistoryEntry(dbKey: stableKey, catalog: catalog)
+                }
+                let response = MeticulousHistoryResponse(history: detailed)
                 if let encoded = try? JSONEncoder().encode(response),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             } else {
-                // POST: Always serve full telemetry (data: [MeticulousDataPoint]) so MeticAI's
-                // loadMachineHistory, historyMetrics, and shotsRead graph routes receive sample arrays.
-                let bodyData = extractHttpBody(from: request)
-                let params = (try? JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: bodyData ?? Data()))
-                    ?? MeticulousHistoryQueryParams()
-                
-                var candidates = allShots
-                
-                // 1. Filter by specific IDs (case-insensitive UUID or prefix match)
-                if let requestedIDs = params.ids, !requestedIDs.isEmpty {
-                    let lowerSet = Set(requestedIDs.map { $0.lowercased() })
-                    candidates = candidates.filter { record in
-                        let lowerID = record.id.lowercased()
-                        return lowerSet.contains(lowerID) || lowerSet.contains(String(lowerID.prefix(8)))
-                    }
-                }
-                
-                // 2. Filter by Date Window
-                if let startStr = params.startDate, !startStr.isEmpty, let startDate = parseDateFilter(startStr) {
-                    candidates = candidates.filter { $0.timestamp >= startDate }
-                }
-                if let endStr = params.endDate, !endStr.isEmpty, let endDate = parseDateFilter(endStr) {
-                    candidates = candidates.filter { $0.timestamp <= endDate }
-                }
-                
-                // 3. Filter by Substring Query
-                if let textQuery = params.query?.lowercased(), !textQuery.isEmpty {
-                    candidates = candidates.filter {
-                        $0.profileName.lowercased().contains(textQuery) || $0.id.lowercased().contains(textQuery)
-                    }
-                }
-                
-                // 4. Sort Ordering
-                if params.sort == "asc" {
-                    candidates.sort { $0.timestamp < $1.timestamp }
-                } else {
-                    candidates.sort { $0.timestamp > $1.timestamp }
-                }
-                
-                // 5. Apply Limit Slicing
-                let ceiling = params.maxResults ?? candidates.count
-                let finalSlice = candidates.prefix(ceiling)
-                
-                // 6. Map with stable db_keys anchored to allShots
-                let detailed = finalSlice.map { record in
+                let summaries = finalSlice.enumerated().map { idx, record in
                     let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
-                    return record.toMeticulousHistoryEntry(dbKey: stableKey, catalog: catalog)
+                    return record.toMeticulousListingEntry(dbKey: stableKey, catalog: catalog)
                 }
-                
-                MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Serving full telemetry (\(detailed.count) shots)")
-                let response = MeticulousHistoryResponse(history: detailed)
+                let response = MeticulousHistoryListingResponse(history: summaries)
                 if let encoded = try? JSONEncoder().encode(response),
                    let jsonString = String(data: encoded, encoding: .utf8) {
                     return httpResponse(statusCode: 200, json: jsonString)
@@ -635,10 +656,7 @@ public actor MeticulousServer {
 
     private func resolveActiveShots() async -> [ShotRecord] {
         if let provider = shotProvider {
-            let memoryShots = await provider()
-            if !memoryShots.isEmpty {
-                return memoryShots
-            }
+            return await provider()
         }
         return loadAllShotsFromDisk()
     }
