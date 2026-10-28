@@ -304,21 +304,29 @@ public actor MeticulousServer {
             return corsPreflightResponse()
         }
         
-        // 2. Engine.IO / Socket.IO Handshake & Heartbeat
+        // 2. Engine.IO / Socket.IO Handshake & Heartbeat (Slice 3 Contract)
         if path.hasPrefix("/socket.io/") {
             if method == "POST" {
+                let body = extractHttpBody(from: request).flatMap { String(data: $0, encoding: .utf8) }
+                // Inbound ping packet "2" requires instant pong response "3"
+                if body == "2" {
+                    return httpResponse(statusCode: 200, text: "3")
+                }
                 return httpResponse(statusCode: 200, text: "ok")
             }
 
+            // Engine.IO v4 Handshake (EIO=4 open packet: '0')
             if !rawPath.contains("sid=") {
                 self.activeSessionId = "bb\(Int.random(in: 1000...9999))"
                 self.hasAckedSocketIONamespace = false
                 self.socketIOPollCount = 0
                 MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Open Packet (sid=\(activeSessionId))")
-                let openPacket = "0{\"sid\":\"\(activeSessionId)\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}"
+                // Spec Invariant: pingInterval 10000ms, pingTimeout 5000ms, upgrades: []
+                let openPacket = "0{\"sid\":\"\(activeSessionId)\",\"upgrades\":[],\"pingInterval\":10000,\"pingTimeout\":5000,\"maxPayload\":1000000}"
                 return httpResponse(statusCode: 200, text: openPacket)
             }
 
+            // Socket.IO Namespace Connect (packet '40')
             if !self.hasAckedSocketIONamespace {
                 self.hasAckedSocketIONamespace = true
                 MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Socket.IO Connect (40)")

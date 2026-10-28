@@ -409,4 +409,98 @@ final class MeticulousIntegrationTests: XCTestCase {
             ]
         )
     }
+    
+    // MARK: - Engine.IO / Socket.IO Transport Tests (Slice 3 Red Tests)
+    
+    func test_server_socketio_handshake_returnsEngineIO4OpenPacket() async throws {
+        let server = MeticulousServer.shared
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Initial handshake: GET /socket.io/?EIO=4&transport=polling
+        let data = try await httpGet(path: "/socket.io/?EIO=4&transport=polling")
+        let responseString = try XCTUnwrap(String(data: data, encoding: .utf8))
+        
+        // Invariant: Must start with Engine.IO Open packet code '0'
+        XCTAssertTrue(responseString.hasPrefix("0"), "Handshake response must begin with packet code '0'")
+        
+        let jsonPayload = String(responseString.dropFirst())
+        let json = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: Data(jsonPayload.utf8)) as? [String: Any],
+            "Payload following '0' must be valid JSON"
+        )
+        
+        let sid = try XCTUnwrap(json["sid"] as? String)
+        XCTAssertFalse(sid.isEmpty)
+        
+        let upgrades = try XCTUnwrap(json["upgrades"] as? [String])
+        XCTAssertTrue(upgrades.isEmpty, "Upgrades must be empty array to force polling")
+        
+        // THIS WILL FAIL (Red): Current code returns 25000 / 20000 instead of contract 10000 / 5000
+        XCTAssertEqual(json["pingInterval"] as? Int, 10000, "pingInterval must be 10000ms")
+        XCTAssertEqual(json["pingTimeout"] as? Int, 5000, "pingTimeout must be 5000ms")
+    }
+    
+    func test_server_socketio_postNamespaceConnect_acknowledgesSuccessfully() async throws {
+        let server = MeticulousServer.shared
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // 1. Handshake to get a session
+        let handshakeData = try await httpGet(path: "/socket.io/?EIO=4&transport=polling")
+        let handshakeStr = try XCTUnwrap(String(data: handshakeData, encoding: .utf8))
+        let jsonPayload = String(handshakeStr.dropFirst())
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(jsonPayload.utf8)) as? [String: Any])
+        let sid = try XCTUnwrap(json["sid"] as? String)
+        
+        // 2. Client joins namespace with body "40"
+        let url = URL(string: "http://127.0.0.1:\(testPort)/socket.io/?EIO=4&transport=polling&sid=\(sid)")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = "40".data(using: .utf8)
+        
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(httpResponse.statusCode, 200)
+        
+        let responseBody = String(data: data, encoding: .utf8) ?? ""
+        XCTAssertTrue(responseBody == "ok" || responseBody.hasPrefix("40"), "Connect ACK must be 'ok' or '40...'")
+    }
+    
+    func test_server_socketio_clientPong_returns200OK() async throws {
+        let server = MeticulousServer.shared
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            profileProvider: { [] },
+            shotProvider: { [] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // Client sends pong packet "3" via POST
+        let url = URL(string: "http://127.0.0.1:\(testPort)/socket.io/?EIO=4&transport=polling&sid=active-session")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = "3".data(using: .utf8)
+        
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(httpResponse.statusCode, 200, "Client pong packet '3' must be acknowledged with HTTP 200")
+    }
 }
