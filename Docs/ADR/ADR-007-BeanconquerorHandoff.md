@@ -1,12 +1,11 @@
 # ADR 007: Beanconqueror Integration, Local Loopback REST Emulation & Delivery Ledger Sidecar
 #architecture/adr #integrations #beanconqueror #telemetry #loopback #immutability
 
-**Status:** REDACTED! This feature was removed as of Octomber 9 2026. 
-**Date:** September 19, 2026 (Updated: September 26, 2026)  
+**Status:** Superseded by `Docs/MeticulousProtocolContract.md` (LeverPilot 0.3 Continuous MeticulousServer Architecture)  
+**Date:** September 19, 2026 (Updated: March 2026)  
 **Author:** Ben Self  
 **Deciders:** Architecture Team, LeverPilot Core  
 **Target:** `Integrations/Beanconqueror`, `Integrations/Meticulous`, `Views/ShotHistoryBrowserView`, `Views/ShotRecordView`  
-
 ---
 
 ## 1. Context & Problem Statement
