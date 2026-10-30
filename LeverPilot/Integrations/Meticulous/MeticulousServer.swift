@@ -187,8 +187,6 @@ public actor MeticulousServer {
         accumulateRequestData(connection: connection, endpoint: endpoint, buffer: Data())
     }
 
-    /// Recursively accumulates TCP stream data until HTTP headers and any declared
-    /// Content-Length payload are fully received, eliminating partial packet truncation bugs.
     private func accumulateRequestData(connection: NWConnection, endpoint: String, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] newData, _, isComplete, error in
             Task { [weak self] in
@@ -212,7 +210,6 @@ public actor MeticulousServer {
                     return
                 }
 
-                // Check if HTTP header delimiter has arrived
                 if let delimiterRange = requestString.range(of: "\r\n\r\n") {
                     let headerString = String(requestString[..<delimiterRange.lowerBound])
                     let expectedBodyLength = self.parseContentLength(from: headerString)
@@ -283,7 +280,6 @@ public actor MeticulousServer {
             return httpResponse(statusCode: 400, text: "Bad Request")
         }
 
-        MeticulousTraceLogger.log("[HTTP \(endpoint)] >>> \(firstLine)")
         let parts = firstLine.components(separatedBy: " ")
         guard parts.count >= 2 else {
             return httpResponse(statusCode: 400, text: "Bad Request")
@@ -295,6 +291,12 @@ public actor MeticulousServer {
         let urlComponents = URLComponents(string: "http://localhost" + rawPath)
         let path = urlComponents?.path ?? rawPath
 
+        if method == "POST", let body = extractHttpBody(from: request), let bodyStr = String(data: body, encoding: .utf8) {
+            MeticulousTraceLogger.log("[HTTP \(endpoint)] >>> \(firstLine) [Body: \(bodyStr.prefix(200))]")
+        } else {
+            MeticulousTraceLogger.log("[HTTP \(endpoint)] >>> \(firstLine)")
+        }
+
         Task { @MainActor in
             MeticulousTransponder.shared.recordActivity()
         }
@@ -304,29 +306,25 @@ public actor MeticulousServer {
             return corsPreflightResponse()
         }
         
-        // 2. Engine.IO / Socket.IO Handshake & Heartbeat (Slice 3 Contract)
+        // 2. Engine.IO / Socket.IO Handshake & Heartbeat
         if path.hasPrefix("/socket.io/") {
             if method == "POST" {
                 let body = extractHttpBody(from: request).flatMap { String(data: $0, encoding: .utf8) }
-                // Inbound ping packet "2" requires instant pong response "3"
                 if body == "2" {
                     return httpResponse(statusCode: 200, text: "3")
                 }
                 return httpResponse(statusCode: 200, text: "ok")
             }
 
-            // Engine.IO v4 Handshake (EIO=4 open packet: '0')
             if !rawPath.contains("sid=") {
                 self.activeSessionId = "bb\(Int.random(in: 1000...9999))"
                 self.hasAckedSocketIONamespace = false
                 self.socketIOPollCount = 0
                 MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Open Packet (sid=\(activeSessionId))")
-                // Spec Invariant: pingInterval 10000ms, pingTimeout 5000ms, upgrades: []
-                let openPacket = "0{\"sid\":\"\(activeSessionId)\",\"upgrades\":[],\"pingInterval\":10000,\"pingTimeout\":5000,\"maxPayload\":1000000}"
+                let openPacket = "0{\"sid\":\"\(activeSessionId)\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}"
                 return httpResponse(statusCode: 200, text: openPacket)
             }
 
-            // Socket.IO Namespace Connect (packet '40')
             if !self.hasAckedSocketIONamespace {
                 self.hasAckedSocketIONamespace = true
                 MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Socket.IO Connect (40)")
@@ -334,6 +332,11 @@ public actor MeticulousServer {
             } else {
                 try? await Task.sleep(nanoseconds: 2_500_000_000)
                 self.socketIOPollCount += 1
+
+                if self.socketIOPollCount % 8 == 0 {
+                    MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Delivering Heartbeat Ping (2)")
+                    return httpResponse(statusCode: 200, text: "2")
+                }
 
                 if self.socketIOPollCount % 2 == 1 {
                     let lastProfile = await resolveLastActiveProfile()
@@ -440,13 +443,14 @@ public actor MeticulousServer {
             return httpResponse(statusCode: 200, json: stubResponse)
         }
         
-        // 4f. Full History Query & Ingestion Engine (Slice 1 Contract)
+        // 4f. Full History Query & Ingestion Engine (Canonical shot_database.py & history.py)
         if path.hasPrefix("/api/v1/history") {
             let allShots = await resolveActiveShots()
             let catalog = await resolveActiveProfiles()
             let queryItems = urlComponents?.queryItems
             
-            var dumpDataParam: Bool? = nil
+            // Canonical Python SearchParams default is dump_data = True
+            var dumpDataParam: Bool = true
             var maxResultsParam: Int? = nil
             var requestedIDs: [String]? = nil
             var startDateParam: String? = nil
@@ -454,9 +458,9 @@ public actor MeticulousServer {
             var textQueryParam: String? = nil
             var sortParam: String? = nil
             
-            // URL Query Parameter Parsing (GET & POST fallback)
+            // Query parameters parse
             if let dd = queryItems?.first(where: { $0.name == "dump_data" })?.value {
-                dumpDataParam = (dd.lowercased() == "true" || dd == "1")
+                dumpDataParam = !(dd.lowercased() == "false" || dd == "0")
             }
             if let maxStr = queryItems?.first(where: { $0.name == "max_results" || $0.name == "limit" })?.value {
                 maxResultsParam = Int(maxStr)
@@ -466,7 +470,7 @@ public actor MeticulousServer {
                 requestedIDs = urlIds
             }
             
-            // Body Parameter Parsing (POST)
+            // Body parameters parse (POST)
             if method == "POST", let bodyData = extractHttpBody(from: request), !bodyData.isEmpty {
                 if let rawIds = try? JSONDecoder().decode([String].self, from: bodyData) {
                     requestedIDs = rawIds
@@ -481,7 +485,6 @@ public actor MeticulousServer {
                 }
             }
             
-            // Filtering Pipeline
             var candidates = allShots
             
             if let ids = requestedIDs, !ids.isEmpty {
@@ -509,15 +512,10 @@ public actor MeticulousServer {
                 candidates.sort { $0.timestamp > $1.timestamp }
             }
             
-            // Invariant: dump_data is TRUE if explicitly requested or if specific shot IDs were asked for
-            let shouldDumpData = dumpDataParam ?? (requestedIDs != nil && !requestedIDs!.isEmpty)
-            
-            // Invariant: Summaries cap at 20 by default; Detail dumps cap at candidates count
-            let defaultCap = shouldDumpData ? candidates.count : 20
-            let ceiling = maxResultsParam ?? defaultCap
+            let ceiling = maxResultsParam ?? 20
             let finalSlice = candidates.prefix(ceiling)
             
-            if shouldDumpData {
+            if dumpDataParam {
                 let detailed = finalSlice.map { record in
                     let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
                     return record.toMeticulousHistoryEntry(dbKey: stableKey, catalog: catalog)
@@ -542,11 +540,11 @@ public actor MeticulousServer {
             return httpResponse(statusCode: 200, json: "{\"history\":[]}")
         }
         
-        // 5. Profile Catalog & Discovery Endpoints (Slice 2 Contract)
+        // 5. Profile Catalog & Discovery Endpoints (Matching api/profiles.py)
         if path.hasPrefix("/api/v1/profile") {
             let loadedProfiles = await resolveActiveProfiles()
             
-            // 5a. Profile Last (Returns active recipe, most recent shot profile, or catalog default)
+            // 5a. Profile Last
             if path.contains("/last") {
                 if let lastProfile = await resolveLastActiveProfile() {
                     let allShots = await resolveActiveShots()
@@ -563,8 +561,19 @@ public actor MeticulousServer {
                 }
                 return httpResponse(statusCode: 404, text: "No Profiles Available")
             }
+
+            // 5b. Selected Profile
+            if path.contains("/selected") {
+                if let selected = await resolveLastActiveProfile() {
+                    if let encoded = try? JSONEncoder().encode(selected),
+                       let jsonString = String(data: encoded, encoding: .utf8) {
+                        return httpResponse(statusCode: 200, json: jsonString)
+                    }
+                }
+                return httpResponse(statusCode: 404, text: "No Selected Profile")
+            }
             
-            // 5b. Default Presets Discovery
+            // 5c. Default Presets Discovery
             if path.contains("/defaults") {
                 let response = MeticulousDefaultProfilesResponse(defaultProfiles: loadedProfiles, communityProfiles: [])
                 if let encoded = try? JSONEncoder().encode(response),
@@ -573,7 +582,7 @@ public actor MeticulousServer {
                 }
             }
 
-            // 5c. Profile List (?full=true for stages, ?full=false for lightweight descriptors)
+            // 5d. Profile List (api/profiles.py line 41: default full=false strips stages, full=true includes stages)
             if path.contains("/list") || path == "/api/v1/profile" || path == "/api/v1/profile/" {
                 let isFull = urlComponents?.queryItems?.first(where: { $0.name == "full" })?.value?.lowercased() == "true"
                 
@@ -591,7 +600,7 @@ public actor MeticulousServer {
                 }
             }
             
-            // 5d. Load Profile Acknowledge (Arms the active recipe for subsequent extractions)
+            // 5e. Load Profile Acknowledge
             if path.contains("/load") {
                 let requestedId = path.components(separatedBy: "/").last ?? ""
                 guard let targetProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(requestedId) == .orderedSame }) else {
@@ -605,7 +614,7 @@ public actor MeticulousServer {
                 }
             }
             
-            // 5e. Profile Lookup by Exact ID (/api/v1/profile/get/:id or /api/v1/profile/:id)
+            // 5f. Profile Lookup by Exact ID
             let idComponent = path.components(separatedBy: "/").last ?? ""
             if let matchedProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(idComponent) == .orderedSame }) {
                 if let encoded = try? JSONEncoder().encode(matchedProfile),
@@ -616,7 +625,7 @@ public actor MeticulousServer {
                 return httpResponse(statusCode: 404, json: "{\"error\":\"Profile not found\"}")
             }
 
-            // 5f. Profile Safe Read-Only Stubs
+            // 5g. Profile Safe Read-Only Stubs
             if method == "POST" && path.contains("/save") {
                 let stubIdent = "{\"change_id\":\"\(UUID().uuidString)\"}"
                 return httpResponse(statusCode: 200, json: stubIdent)
@@ -626,10 +635,9 @@ public actor MeticulousServer {
             }
         }
 
-        // 6. Action, Hardware, Update, Sound, and Cloud Safe No-Op Stubs (Slice 4 Contract)
+        // 6. Action, Hardware, Update, Sound, and Cloud Safe No-Op Stubs
         if path.hasPrefix("/api/v1/action") {
             let actionName = path.components(separatedBy: "/").last ?? ""
-            // Contract Invariant: Both legacy "status": "ok" and companion "success": true are satisfied
             let json = "{\"status\":\"ok\",\"success\":true,\"action\":\"\(actionName)\",\"message\":\"manual_lever\"}"
             return httpResponse(statusCode: 200, json: json)
         }
@@ -668,8 +676,6 @@ public actor MeticulousServer {
         return []
     }
 
-    /// Resolves the profile used in the most recent shot, preferring an explicitly loaded
-    /// profile, then falling back to the last pulled shot, and finally the first catalog profile.
     private func resolveLastActiveProfile() async -> Profile? {
         let catalog = await resolveActiveProfiles()
         if let armedId = explicitlyLoadedProfileId,

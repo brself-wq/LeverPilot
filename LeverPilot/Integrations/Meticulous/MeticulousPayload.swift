@@ -49,7 +49,6 @@ public nonisolated struct MeticulousDeviceInfo: Codable, Sendable {
     public let versionHistory: [String]
     public let repositoryInfo: [String: MeticulousRepoInfo]
     
-    // Companion scan tolerance: keeps state/status fields for companion diagnostics
     public let state: String
     public let status: String
 
@@ -215,25 +214,27 @@ public nonisolated struct MeticulousProfileShortIdent: Codable, Sendable {
     }
 }
 
-/// Lightweight descriptor returned by GET /api/v1/profile/list?full=false
 public nonisolated struct MeticulousProfileDescriptor: Codable, Sendable {
     public let id: String
     public let name: String
     public let author: String?
+    public let authorId: String?
     public let temperature: Double?
-
-    public init(id: String, name: String, author: String? = nil, temperature: Double? = nil) {
-        self.id = id
-        self.name = name
-        self.author = author
-        self.temperature = temperature
-    }
+    public let finalWeight: Double?
 
     public init(profile: Profile) {
         self.id = profile.id
         self.name = profile.name
         self.author = profile.author
+        self.authorId = profile.authorId
         self.temperature = profile.temperature
+        self.finalWeight = profile.finalWeight
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, author, temperature
+        case authorId = "author_id"
+        case finalWeight = "final_weight"
     }
 }
 
@@ -247,7 +248,7 @@ public nonisolated struct MeticulousDefaultProfilesResponse: Codable, Sendable {
     }
 }
 
-// MARK: - History Query Parameters Contract
+// MARK: - History Query Parameters Contract (Matching SearchParams in shot_database.py)
 
 public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
     public let query: String?
@@ -289,103 +290,6 @@ public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
     }
 }
 
-// MARK: - History Statistics Contract
-
-public nonisolated struct MeticulousHistoryStats: Codable, Sendable {
-    public let totalSavedShots: Int
-    public let byProfile: [MeticulousProfileStat]
-
-    public init(totalSavedShots: Int, byProfile: [MeticulousProfileStat]) {
-        self.totalSavedShots = totalSavedShots
-        self.byProfile = byProfile
-    }
-}
-
-public nonisolated struct MeticulousProfileStat: Codable, Sendable {
-    public let name: String
-    public let count: Int
-    public let profileVersions: Int
-
-    public init(name: String, count: Int, profileVersions: Int = 1) {
-        self.name = name
-        self.count = count
-        self.profileVersions = profileVersions
-    }
-}
-
-// MARK: - Socket.IO Status & Sensor Messages
-
-public nonisolated struct MeticulousSensorData: Codable, Sendable {
-    public let p: Double // pressure
-    public let f: Double // flow
-    public let w: Double // weight
-    public let t: Double // temperature
-    public let g: Double // gravimetric flow
-
-    public init(p: Double = 0.0, f: Double = 0.0, w: Double = 0.0, t: Double = 93.0, g: Double = 0.0) {
-        self.p = p.sanitizedTelemetry
-        self.f = f.sanitizedTelemetry
-        self.w = w.sanitizedTelemetry
-        self.t = t.sanitizedTelemetry
-        self.g = g.sanitizedTelemetry
-    }
-}
-
-public nonisolated struct MeticulousSetpointData: Codable, Sendable {
-    public let temperature: Double?
-    public let flow: Double?
-    public let pressure: Double?
-
-    public init(temperature: Double? = 93.0, flow: Double? = 0.0, pressure: Double? = 0.0) {
-        self.temperature = temperature
-        self.flow = flow
-        self.pressure = pressure
-    }
-}
-
-public nonisolated struct MeticulousStatusData: Codable, Sendable {
-    public let name: String
-    public let sensors: MeticulousSensorData
-    public let time: Int
-    public let profileTime: Int
-    public let profile: String
-    public let loadedProfile: String
-    public let id: String
-    public let state: String
-    public let extracting: Bool
-    public let setpoints: MeticulousSetpointData
-
-    public init(
-        name: String = "Idle",
-        sensors: MeticulousSensorData = MeticulousSensorData(),
-        time: Int = 0,
-        profileTime: Int = 0,
-        profile: String = "Default Profile",
-        loadedProfile: String = "Default Profile",
-        id: String = "default-lever-01",
-        state: String = "idle",
-        extracting: Bool = false,
-        setpoints: MeticulousSetpointData = MeticulousSetpointData()
-    ) {
-        self.name = name
-        self.sensors = sensors
-        self.time = time
-        self.profileTime = profileTime
-        self.profile = profile
-        self.loadedProfile = loadedProfile
-        self.id = id
-        self.state = state
-        self.extracting = extracting
-        self.setpoints = setpoints
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case name, sensors, time, profile, id, state, extracting, setpoints
-        case profileTime = "profile_time"
-        case loadedProfile = "loaded_profile"
-    }
-}
-
 // MARK: - History Response Envelopes
 
 public nonisolated struct MeticulousHistoryResponse: Codable, Sendable {
@@ -404,29 +308,47 @@ public nonisolated struct MeticulousHistoryListingResponse: Codable, Sendable {
     }
 }
 
-// MARK: - History Entries (Listing vs Telemetry)
+// MARK: - History Entries (Matching HistoryBaseEntry in src/types.ts & shot_database.py)
 
 public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, Sendable {
     public let id: String
     public let dbKey: Int?
-    public let time: Int64
+    public let time: Double
     public let file: String?
     public let name: String
+    public let duration: Double
+    public let weight: Double
+    public let finalWeight: Double
+    public let temperature: Double
+    public let status: String
+    public let pushToBrewTime: Int
     public let profile: Profile
-    public let data: [MeticulousDataPoint]? // strictly null in GET /history listings
+    public let data: [MeticulousDataPoint]? // strictly null in listing
 
     public init(
         id: String,
         dbKey: Int,
-        time: Int64,
+        time: Double,
+        file: String,
         name: String,
+        duration: Double,
+        weight: Double,
+        temperature: Double,
+        status: String = "extracted",
+        pushToBrewTime: Int = 0,
         profile: Profile
     ) {
         self.id = id
         self.dbKey = dbKey
         self.time = time
-        self.file = nil
+        self.file = file
         self.name = name
+        self.duration = duration.sanitizedTelemetry
+        self.weight = weight.sanitizedTelemetry
+        self.finalWeight = weight.sanitizedTelemetry
+        self.temperature = temperature.sanitizedTelemetry
+        self.status = status
+        self.pushToBrewTime = pushToBrewTime
         self.profile = profile
         self.data = nil
     }
@@ -437,6 +359,12 @@ public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, 
         case time
         case file
         case name
+        case duration
+        case weight
+        case finalWeight = "final_weight"
+        case temperature
+        case status
+        case pushToBrewTime = "push_to_brew_time"
         case profile
         case data
     }
@@ -445,25 +373,43 @@ public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, 
 public nonisolated struct MeticulousHistoryEntry: Codable, Identifiable, Sendable {
     public let id: String
     public let dbKey: Int?
-    public let time: Int64
+    public let time: Double
     public let file: String?
     public let name: String
+    public let duration: Double
+    public let weight: Double
+    public let finalWeight: Double
+    public let temperature: Double
+    public let status: String
+    public let pushToBrewTime: Int
     public let profile: Profile
     public let data: [MeticulousDataPoint]?
 
     public init(
         id: String,
         dbKey: Int = 1,
-        time: Int64,
+        time: Double,
+        file: String,
         name: String,
+        duration: Double,
+        weight: Double,
+        temperature: Double,
+        status: String = "extracted",
+        pushToBrewTime: Int = 0,
         profile: Profile,
         data: [MeticulousDataPoint]? = nil
     ) {
         self.id = id
         self.dbKey = dbKey
         self.time = time
-        self.file = nil
+        self.file = file
         self.name = name
+        self.duration = duration.sanitizedTelemetry
+        self.weight = weight.sanitizedTelemetry
+        self.finalWeight = weight.sanitizedTelemetry
+        self.temperature = temperature.sanitizedTelemetry
+        self.status = status
+        self.pushToBrewTime = pushToBrewTime
         self.profile = profile
         self.data = data
     }
@@ -474,12 +420,18 @@ public nonisolated struct MeticulousHistoryEntry: Codable, Identifiable, Sendabl
         case time
         case file
         case name
+        case duration
+        case weight
+        case finalWeight = "final_weight"
+        case temperature
+        case status
+        case pushToBrewTime = "push_to_brew_time"
         case profile
         case data
     }
 }
 
-// MARK: - Telemetry Data Points & Synthetic Sensors
+// MARK: - Telemetry Data Points & Synthetic Sensors (Matching shot_manager.py formated_data)
 
 public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
     public let external1: Double
@@ -546,25 +498,40 @@ public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
     }
 }
 
+public nonisolated struct MeticulousSetpointData: Codable, Sendable {
+    public let temperature: Double?
+    public let flow: Double?
+    public let pressure: Double?
+
+    public init(temperature: Double? = 93.0, flow: Double? = 0.0, pressure: Double? = 0.0) {
+        self.temperature = temperature?.sanitizedTelemetry
+        self.flow = flow?.sanitizedTelemetry
+        self.pressure = pressure?.sanitizedTelemetry
+    }
+}
+
 public nonisolated struct MeticulousShotTelemetry: Codable, Sendable {
     public let pressure: Double
     public let flow: Double
     public let weight: Double
     public let temperature: Double
     public let gravimetricFlow: Double
+    public let setpoints: MeticulousSetpointData
 
     public init(
         pressure: Double,
         flow: Double,
         weight: Double,
         temperature: Double,
-        gravimetricFlow: Double
+        gravimetricFlow: Double,
+        setpoints: MeticulousSetpointData = MeticulousSetpointData()
     ) {
         self.pressure = pressure.sanitizedTelemetry
         self.flow = flow.sanitizedTelemetry
         self.weight = weight.sanitizedTelemetry
         self.temperature = temperature.sanitizedTelemetry
         self.gravimetricFlow = gravimetricFlow.sanitizedTelemetry
+        self.setpoints = setpoints
     }
 
     enum CodingKeys: String, CodingKey {
@@ -573,19 +540,119 @@ public nonisolated struct MeticulousShotTelemetry: Codable, Sendable {
         case weight
         case temperature
         case gravimetricFlow = "gravimetric_flow"
+        case setpoints
     }
 }
 
 public nonisolated struct MeticulousDataPoint: Codable, Sendable {
     public let time: Int
+    public let profileTime: Int
     public let status: String
     public let shot: MeticulousShotTelemetry
     public let sensors: MeticulousDataPointSensors
 
-    public init(time: Int, status: String = "extracting", shot: MeticulousShotTelemetry, sensors: MeticulousDataPointSensors) {
+    public init(
+        time: Int,
+        profileTime: Int? = nil,
+        status: String = "extracting",
+        shot: MeticulousShotTelemetry,
+        sensors: MeticulousDataPointSensors
+    ) {
         self.time = time
+        self.profileTime = profileTime ?? time
         self.status = status
         self.shot = shot
         self.sensors = sensors
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case time
+        case profileTime = "profile_time"
+        case status
+        case shot
+        case sensors
+    }
+}
+
+// MARK: - Socket.IO Status & Sensor Messages (Matching socketio_payloads.json)
+
+public nonisolated struct MeticulousSensorData: Codable, Sendable {
+    public let p: Double
+    public let f: Double
+    public let w: Double
+    public let t: Double
+    public let g: Double
+
+    public init(p: Double = 0.0, f: Double = 0.0, w: Double = 0.0, t: Double = 93.0, g: Double = 0.0) {
+        self.p = p.sanitizedTelemetry
+        self.f = f.sanitizedTelemetry
+        self.w = w.sanitizedTelemetry
+        self.t = t.sanitizedTelemetry
+        self.g = g.sanitizedTelemetry
+    }
+}
+
+public nonisolated struct MeticulousStatusData: Codable, Sendable {
+    public let name: String
+    public let sensors: MeticulousSensorData
+    public let time: Int
+    public let profileTime: Int
+    public let profile: String
+    public let loadedProfile: String
+    public let id: String
+    public let state: String
+    public let extracting: Bool
+    public let setpoints: MeticulousSetpointData
+
+    public init(
+        name: String = "Idle",
+        sensors: MeticulousSensorData = MeticulousSensorData(),
+        time: Int = 0,
+        profileTime: Int = 0,
+        profile: String = "Default Profile",
+        loadedProfile: String = "Default Profile",
+        id: String = "default-lever-01",
+        state: String = "idle",
+        extracting: Bool = false,
+        setpoints: MeticulousSetpointData = MeticulousSetpointData()
+    ) {
+        self.name = name
+        self.sensors = sensors
+        self.time = time
+        self.profileTime = profileTime
+        self.profile = profile
+        self.loadedProfile = loadedProfile
+        self.id = id
+        self.state = state
+        self.extracting = extracting
+        self.setpoints = setpoints
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case name, sensors, time, profile, id, state, extracting, setpoints
+        case profileTime = "profile_time"
+        case loadedProfile = "loaded_profile"
+    }
+}
+
+public nonisolated struct MeticulousHistoryStats: Codable, Sendable {
+    public let totalSavedShots: Int
+    public let byProfile: [MeticulousProfileStat]
+
+    public init(totalSavedShots: Int, byProfile: [MeticulousProfileStat]) {
+        self.totalSavedShots = totalSavedShots
+        self.byProfile = byProfile
+    }
+}
+
+public nonisolated struct MeticulousProfileStat: Codable, Sendable {
+    public let name: String
+    public let count: Int
+    public let profileVersions: Int
+
+    public init(name: String, count: Int, profileVersions: Int = 1) {
+        self.name = name
+        self.count = count
+        self.profileVersions = profileVersions
     }
 }
