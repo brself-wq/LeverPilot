@@ -10,13 +10,21 @@ import MeticulousProfile
 public struct ShotHistoryBrowserView: View {
     let shotRecordStore: ShotRecordStore
     
+    // Optional external hook if a parent coordinator wants to intercept replay
+    var onReplayRequested: ((ShotRecord) -> Void)? = nil
+    
     @State private var selectedShotID: String? = nil
     @State private var searchQuery: String = ""
     @State private var shotPendingDelete: ShotRecord? = nil
     @State private var showDeleteConfirmation: Bool = false
+    @State private var shotForReplay: ShotRecord? = nil
     
-    public init(shotRecordStore: ShotRecordStore) {
+    public init(
+        shotRecordStore: ShotRecordStore,
+        onReplayRequested: ((ShotRecord) -> Void)? = nil
+    ) {
         self.shotRecordStore = shotRecordStore
+        self.onReplayRequested = onReplayRequested
     }
     
     // MARK: - Filtered & Sorted Scenarios
@@ -45,33 +53,49 @@ public struct ShotHistoryBrowserView: View {
     
     public var body: some View {
         ZStack {
-            Color.appCanvas
+            Theme.Surface.canvas
                 .ignoresSafeArea()
             
             VStack(spacing: 0) {
                 topBar
-                    .padding(.horizontal, 28)
+                    .padding(.horizontal, 24)
                     .padding(.top, 14)
                     .padding(.bottom, 12)
                 
-                Divider().background(Color.appBorderSubtle)
+                Divider().background(Theme.Border.hair)
                 
                 if filteredShots.isEmpty {
                     emptyStateView
                 } else {
                     HStack(spacing: 0) {
                         masterShotList
-                            .frame(width: 320)
+                            .frame(width: 310)
                         
-                        Divider().background(Color.appBorderSubtle)
+                        Divider().background(Theme.Border.hair)
                         
                         if let shot = selectedShot {
-                            detailView(for: shot)
+                            detailTelemetryPane(for: shot)
+                        } else {
+                            Spacer()
                         }
                     }
                 }
             }
         }
+        #if os(macOS)
+        .sheet(item: $shotForReplay) { shot in
+            ShotReplayView(shot: shot) {
+                shotForReplay = nil
+            }
+            .frame(minWidth: 800, minHeight: 600)
+        }
+        #else
+        .fullScreenCover(item: $shotForReplay) { shot in
+            ShotReplayView(shot: shot) {
+                shotForReplay = nil
+            }
+        }
+        #endif
         .confirmationDialog(
             "Delete Shot Record?",
             isPresented: $showDeleteConfirmation,
@@ -83,7 +107,7 @@ public struct ShotHistoryBrowserView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { shot in
-            Text("Are you sure you want to delete \"\(shot.profileName)\" (\(formattedDate(shot.timestamp)))? This cannot be undone.")
+            Text("Are you sure you want to delete \"\(shot.profileName)\" (\(formattedDate(shot.timestamp)))? This action cannot be undone.")
         }
         .onAppear {
             if selectedShotID == nil {
@@ -95,7 +119,7 @@ public struct ShotHistoryBrowserView: View {
         }
     }
     
-    // MARK: - Top Bar & Traversal Controls
+    // MARK: - Top Navigation Bar
     
     private var topBar: some View {
         HStack(spacing: 14) {
@@ -104,8 +128,8 @@ public struct ShotHistoryBrowserView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 11, weight: .bold))
                         .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.06))
-                        .cornerRadius(6)
+                        .background(Theme.Surface.control)
+                        .cornerRadius(Theme.Layout.controlRadius)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canStepBackward)
@@ -114,8 +138,8 @@ public struct ShotHistoryBrowserView: View {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 11, weight: .bold))
                         .frame(width: 28, height: 28)
-                        .background(Color.white.opacity(0.06))
-                        .cornerRadius(6)
+                        .background(Theme.Surface.control)
+                        .cornerRadius(Theme.Layout.controlRadius)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canStepForward)
@@ -138,7 +162,7 @@ public struct ShotHistoryBrowserView: View {
                 TextField("Search profile...", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
-                    .frame(width: 220)
+                    .frame(width: 200)
                 
                 if !searchQuery.isEmpty {
                     Button(action: { searchQuery = "" }) {
@@ -151,11 +175,11 @@ public struct ShotHistoryBrowserView: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Color.white.opacity(0.06))
-            .cornerRadius(8)
+            .background(Theme.Surface.control)
+            .cornerRadius(Theme.Layout.cardRadius)
             .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
+                    .stroke(Theme.Border.subtle, lineWidth: 1)
             )
         }
     }
@@ -169,6 +193,22 @@ public struct ShotHistoryBrowserView: View {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         selectedShotID = shot.id
+                    }
+                    .contextMenu {
+                        Button {
+                            triggerReplay(for: shot)
+                        } label: {
+                            Label("Replay Shot", systemImage: "play.circle")
+                        }
+                        
+                        Divider()
+                        
+                        Button(role: .destructive) {
+                            shotPendingDelete = shot
+                            showDeleteConfirmation = true
+                        } label: {
+                            Label("Delete Shot", systemImage: "trash")
+                        }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         Button(role: .destructive) {
@@ -184,7 +224,7 @@ public struct ShotHistoryBrowserView: View {
             }
             
             Color.clear
-                .frame(height: 60)
+                .frame(height: 40)
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -207,10 +247,10 @@ public struct ShotHistoryBrowserView: View {
                 if shot.isAborted {
                     Text("ABORTED")
                         .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Theme.Telemetry.alert)
                         .padding(.horizontal, 5)
                         .padding(.vertical, 2)
-                        .background(Color.red.opacity(0.15), in: Capsule())
+                        .background(Theme.Telemetry.alert.opacity(0.15), in: Capsule())
                 }
             }
             
@@ -224,7 +264,7 @@ public struct ShotHistoryBrowserView: View {
                 HStack(spacing: 8) {
                     Text(String(format: "%.1fg", shot.finalWeight))
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.telemetryWeight)
+                        .foregroundStyle(Theme.Telemetry.weight)
                     
                     Text(String(format: "%02d:%02ds", Int(shot.duration) / 60, Int(shot.duration) % 60))
                         .font(.system(size: 10, design: .monospaced))
@@ -233,130 +273,390 @@ public struct ShotHistoryBrowserView: View {
             }
         }
         .padding(10)
-        .background(isSelected ? Color.white.opacity(0.10) : Color.white.opacity(0.03))
-        .cornerRadius(8)
+        .background(isSelected ? Theme.Surface.selected : Theme.Surface.wellSubtle)
+        .cornerRadius(Theme.Layout.cardRadius)
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? Color.white.opacity(0.25) : Color.clear, lineWidth: 1)
+            RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
+                .stroke(isSelected ? Theme.Border.active : Color.clear, lineWidth: 1)
         )
     }
     
-    // MARK: - Detail Pane
+    // MARK: - Detail Telemetry Pane
     
-    private func detailView(for shot: ShotRecord) -> some View {
-        ViewThatFits(in: .vertical) {
-            VStack(spacing: 16) {
-                meticulousGraphCard(for: shot, isFlexible: true)
-            }
-            .padding(20)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    private func detailTelemetryPane(for shot: ShotRecord) -> some View {
+        let peakPressure = shot.samples.map(\.pressure).max() ?? 0.0
+        let peakFlow = shot.samples.map(\.flow).max() ?? 0.0
+        let yCeiling = calculateDynamicCeiling(peakPressure: peakPressure, peakFlow: peakFlow)
+        
+        let maxTime = max(shot.duration, shot.samples.last?.timestamp ?? 0.0)
+        let xCeiling = max(20.0, ceil(maxTime / 5.0) * 5.0)
+        
+        return VStack(spacing: 0) {
+            // 1. Dossier Header
+            dossierHeader(for: shot)
+                .padding(.horizontal, 24)
+                .padding(.top, 16)
+                .padding(.bottom, 14)
             
-            ScrollView {
-                VStack(spacing: 16) {
-                    meticulousGraphCard(for: shot, isFlexible: false)
+            Divider().background(Theme.Border.hair)
+            
+            // 2. High-Density Telemetry Chart
+            telemetryChart(shot: shot, yCeiling: yCeiling, xCeiling: xCeiling)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 8)
+            
+            // 3. Stage Sequence Breadcrumbs
+            stageBreadcrumbBar(for: shot)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+            
+            Divider().background(Theme.Border.hair)
+            
+            // 4. Integrated 4-Card Legend Footer
+            telemetryLegendFooter(shot: shot, peakPressure: peakPressure, peakFlow: peakFlow)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background(Theme.Surface.footer)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+    
+    // MARK: - Dossier Header
+    
+    private func dossierHeader(for shot: ShotRecord) -> some View {
+        let dose = shot.doseWeight ?? 18.0
+        
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(shot.profileName)
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(.white)
+                
+                // Barista Shorthand: Temp · Dose In ➔ Yield Out · Ratio
+                HStack(spacing: 6) {
+                    Text(String(format: "%.0f°C", shot.brewTemperature))
+                        .foregroundStyle(.secondary)
+                    
+                    Text("·").foregroundStyle(.tertiary)
+                    
+                    Text(String(format: "%.1fg In ➔ %.1fg Out", dose, shot.finalWeight))
+                        .foregroundStyle(.white.opacity(0.85))
+                    
+                    Text("·").foregroundStyle(.tertiary)
+                    
+                    Text(brewRatio(dose: dose, yield: shot.finalWeight))
+                        .fontWeight(.bold)
+                        .foregroundStyle(.white.opacity(0.9))
                 }
-                .padding(20)
+                .font(.system(size: 11, design: .monospaced))
+            }
+            
+            Spacer()
+            
+            // Explicit Playback / Live Replay Action Trigger
+            Button {
+                triggerReplay(for: shot)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "play.fill")
+                        .font(.system(size: 9, weight: .bold))
+                    Text("Replay")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .background(Theme.Surface.control)
+                .foregroundStyle(.white)
+                .cornerRadius(Theme.Layout.controlRadius)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
+                        .stroke(Theme.Border.subtle, lineWidth: 1)
+                )
+            }
+            .buttonStyle(.plain)
+        }
+    }
+    
+    // MARK: - Telemetry Chart Canvas
+    
+    private func telemetryChart(shot: ShotRecord, yCeiling: Double, xCeiling: Double) -> some View {
+        let maxWeight = max(shot.finalWeight, 1.0)
+        let weightFactor = (yCeiling * 0.75) / maxWeight
+        let stageBoundaryTimes = extractStageBoundaryTimes(samples: shot.samples)
+        let ySteps: [Double] = stride(from: 0.0, through: yCeiling, by: 2.0).map { $0 }
+        
+        return Chart {
+            // High-contrast vertical boundary lines where stage changes occur
+            ForEach(stageBoundaryTimes, id: \.self) { boundaryTime in
+                RuleMark(x: .value("Stage Divider", boundaryTime))
+                    .lineStyle(StrokeStyle(lineWidth: 1.0, dash: [4, 3]))
+                    .foregroundStyle(Color.white.opacity(0.22))
+            }
+            
+            // Actual extraction telemetry
+            ForEach(shot.samples) { sample in
+                // Pressure Trace (Solid Emerald)
+                LineMark(
+                    x: .value("Time", sample.timestamp),
+                    y: .value("Pressure", sample.pressure),
+                    series: .value("Stream", "Pressure")
+                )
+                .foregroundStyle(Theme.Telemetry.pressure)
+                .lineStyle(StrokeStyle(lineWidth: 2.2))
+                .interpolationMethod(.monotone)
+                
+                // Flow Trace (Solid Hydro Cyan)
+                LineMark(
+                    x: .value("Time", sample.timestamp),
+                    y: .value("Flow", sample.flow),
+                    series: .value("Stream", "Flow")
+                )
+                .foregroundStyle(Theme.Telemetry.flow)
+                .lineStyle(StrokeStyle(lineWidth: 1.8))
+                .interpolationMethod(.monotone)
+                
+                // Weight Trace (Continuous Trajectory Curve)
+                LineMark(
+                    x: .value("Time", sample.timestamp),
+                    y: .value("Weight", sample.weight * weightFactor),
+                    series: .value("Stream", "Weight")
+                )
+                .foregroundStyle(Theme.Telemetry.weight)
+                .lineStyle(StrokeStyle(lineWidth: 2.0))
+                .interpolationMethod(.monotone)
+            }
+            
+            // Terminal Yield Dot Anchor
+            if let last = shot.samples.last {
+                PointMark(
+                    x: .value("Time", last.timestamp),
+                    y: .value("Weight", last.weight * weightFactor)
+                )
+                .foregroundStyle(Theme.Telemetry.weight)
+                .symbolSize(36)
+            }
+        }
+        .chartXScale(domain: 0...xCeiling)
+        .chartYScale(domain: 0...yCeiling)
+        // Left Axis: Flow (mL/s)
+        .chartYAxis {
+            AxisMarks(position: .leading, values: ySteps) { val in
+                if let flowVal = val.as(Double.self) {
+                    AxisValueLabel {
+                        Text("\(Int(flowVal))")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.Telemetry.flow.opacity(0.85))
+                    }
+                }
+            }
+            // Right Axis: Pressure (Bar) + Shared Horizontal Hairlines
+            AxisMarks(position: .trailing, values: ySteps) { val in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
+                    .foregroundStyle(Theme.Border.hair)
+                if let pressVal = val.as(Double.self) {
+                    AxisValueLabel {
+                        Text("\(Int(pressVal))")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Theme.Telemetry.pressure.opacity(0.85))
+                    }
+                }
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: stride(from: 0.0, through: xCeiling, by: 5.0).map { $0 }) {
+                AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 4]))
+                    .foregroundStyle(Theme.Border.hair)
+                AxisValueLabel()
+                    .font(.system(size: 9, design: .monospaced))
+                    .foregroundStyle(.secondary)
             }
         }
     }
     
-    // MARK: - Telemetry Chart Card
+    // MARK: - Stage Breadcrumb Bar
     
-    private func meticulousGraphCard(for shot: ShotRecord, isFlexible: Bool) -> some View {
-        let peakPressure = shot.samples.map(\.pressure).max() ?? 0.0
-        let flows = shot.samples.map(\.flow).filter { $0 > 0.1 }
-        let avgFlow = flows.isEmpty ? 0.0 : flows.reduce(0, +) / Double(flows.count)
+    private func stageBreadcrumbBar(for shot: ShotRecord) -> some View {
+        let names = extractExecutedStageNames(for: shot)
         
-        return VStack(spacing: 12) {
-            HStack(spacing: 16) {
-                legendItem(color: Color.telemetryPressure, label: "Pressure (bar)")
-                legendItem(color: Color.telemetryFlow, label: "Flow (mL/s)")
-                legendItem(color: Color.telemetryWeight, label: "Weight (g)")
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 14)
-            
-            Chart {
-                ForEach(shot.samples) { sample in
-                    LineMark(
-                        x: .value("Time", sample.timestamp),
-                        y: .value("Value", sample.pressure),
-                        series: .value("Stream", "Pressure")
-                    )
-                    .foregroundStyle(Color.telemetryPressure)
-                    .lineStyle(StrokeStyle(lineWidth: 2.2))
-                    .interpolationMethod(.monotone)
-                    
-                    LineMark(
-                        x: .value("Time", sample.timestamp),
-                        y: .value("Value", sample.flow),
-                        series: .value("Stream", "Flow")
-                    )
-                    .foregroundStyle(Color.telemetryFlow)
-                    .lineStyle(StrokeStyle(lineWidth: 1.8))
-                    .interpolationMethod(.monotone)
-                    
-                    LineMark(
-                        x: .value("Time", sample.timestamp),
-                        y: .value("Value", sample.weight * 0.2),
-                        series: .value("Stream", "Weight")
-                    )
-                    .foregroundStyle(Color.telemetryWeight)
-                    .lineStyle(StrokeStyle(lineWidth: 2.0))
-                    .interpolationMethod(.monotone)
-                }
+        return HStack(spacing: 8) {
+            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                Text(name.uppercased())
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
                 
-                if let last = shot.samples.last {
-                    PointMark(x: .value("Time", last.timestamp), y: .value("Value", last.weight * 0.2))
-                        .foregroundStyle(Color.telemetryWeight)
-                        .symbolSize(50)
-                    PointMark(x: .value("Time", last.timestamp), y: .value("Value", last.flow))
-                        .foregroundStyle(Color.telemetryFlow)
-                        .symbolSize(40)
+                if index < names.count - 1 {
+                    Text("➔")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(Theme.Border.active)
                 }
             }
-            .chartYScale(domain: 0...14)
-            .chartYAxis {
-                AxisMarks(values: [0, 2, 4, 6, 8, 10, 12, 14]) {
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Color.white.opacity(0.10))
-                    AxisValueLabel()
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .chartXAxis {
-                AxisMarks {
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 4]))
-                        .foregroundStyle(Color.white.opacity(0.08))
-                    AxisValueLabel()
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(minHeight: isFlexible ? 220 : 280, maxHeight: isFlexible ? .infinity : 280)
-            .padding(.horizontal, 14)
-            
-            HStack {
-                summaryMetric(label: "Duration", val: String(format: "%02d:%02d", Int(shot.duration) / 60, Int(shot.duration) % 60))
-                Spacer()
-                summaryMetric(label: "Peak Press.", val: String(format: "%.1f bar", peakPressure))
-                Spacer()
-                summaryMetric(label: "Avg Flow", val: String(format: "%.1f ml/s", avgFlow))
-                Spacer()
-                summaryMetric(label: "Yield", val: String(format: "%.1f g", shot.finalWeight), highlight: true)
-                Spacer()
-                summaryMetric(label: "Temp", val: String(format: "%.0f°C", shot.brewTemperature))
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 10)
-            .background(Color.white.opacity(0.03))
+            Spacer()
         }
-        .frame(maxHeight: isFlexible ? .infinity : nil)
-        .background(Color.appCard)
-        .cornerRadius(12)
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+    
+    // MARK: - 4-Card Legend Footer
+    
+    private func telemetryLegendFooter(shot: ShotRecord, peakPressure: Double, peakFlow: Double) -> some View {
+        HStack(spacing: 12) {
+            legendMetricCard(
+                category: "PEAK",
+                title: "PRESSURE",
+                value: String(format: "%.1f", peakPressure),
+                unit: "BAR",
+                swatchStyle: .solid(Theme.Telemetry.pressure)
+            )
+            
+            legendMetricCard(
+                category: "PEAK",
+                title: "FLOW",
+                value: String(format: "%.1f", peakFlow),
+                unit: "mL/s",
+                swatchStyle: .solid(Theme.Telemetry.flow)
+            )
+            
+            legendMetricCard(
+                category: "FINAL",
+                title: "WEIGHT",
+                value: String(format: "%.1f", shot.finalWeight),
+                unit: "G",
+                swatchStyle: .solid(Theme.Telemetry.weight)
+            )
+            
+            legendMetricCard(
+                category: "FINAL",
+                title: "TIME",
+                value: String(format: "%02d:%02d", Int(shot.duration) / 60, Int(shot.duration) % 60),
+                unit: "S",
+                swatchStyle: .none
+            )
+        }
+    }
+    
+    private func legendMetricCard(
+        category: String,
+        title: String,
+        value: String,
+        unit: String,
+        swatchStyle: SwatchStyle
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(category)
+                .font(.system(size: 8, weight: .black, design: .monospaced))
+                .foregroundStyle(.tertiary)
+            
+            HStack(spacing: 5) {
+                renderSwatch(style: swatchStyle)
+                Text(title)
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+            
+            HStack(alignment: .lastTextBaseline, spacing: 3) {
+                Text(value)
+                    .font(.system(size: 18, weight: .black, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(swatchColor(for: swatchStyle) ?? .white)
+                
+                Text(unit)
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Surface.card)
+        .cornerRadius(Theme.Layout.cardRadius)
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
+                .stroke(Theme.Border.subtle, lineWidth: 1)
+        )
+    }
+    
+    // MARK: - Swatch Renderer
+    
+    private enum SwatchStyle {
+        case solid(Color)
+        case dotted(Color)
+        case none
+    }
+    
+    @ViewBuilder
+    private func renderSwatch(style: SwatchStyle) -> some View {
+        switch style {
+        case .solid(let color):
+            RoundedRectangle(cornerRadius: 1)
+                .fill(color)
+                .frame(width: 12, height: 2.5)
+        case .dotted(let color):
+            HStack(spacing: 2) {
+                Circle().fill(color).frame(width: 2.5, height: 2.5)
+                Circle().fill(color).frame(width: 2.5, height: 2.5)
+                Circle().fill(color).frame(width: 2.5, height: 2.5)
+            }
+            .frame(width: 12, height: 2.5)
+        case .none:
+            EmptyView()
+        }
+    }
+    
+    private func swatchColor(for style: SwatchStyle) -> Color? {
+        switch style {
+        case .solid(let color), .dotted(let color):
+            return color
+        case .none:
+            return nil
+        }
+    }
+    
+    // MARK: - Domain Helpers & Forensics
+    
+    private func triggerReplay(for shot: ShotRecord) {
+        if let customHook = onReplayRequested {
+            customHook(shot)
+        } else {
+            shotForReplay = shot
+        }
+    }
+    
+    private func calculateDynamicCeiling(peakPressure: Double, peakFlow: Double) -> Double {
+        let maxObserved = max(peakPressure, peakFlow)
+        let rawCeiling = maxObserved * 1.15
+        
+        let steps: [Double] = [6.0, 8.0, 10.0, 12.0, 14.0]
+        for step in steps {
+            if rawCeiling <= step { return step }
+        }
+        return max(14.0, ceil(rawCeiling))
+    }
+    
+    private func extractStageBoundaryTimes(samples: [ShotSample]) -> [Double] {
+        guard samples.count > 1 else { return [] }
+        var boundaries: [Double] = []
+        var lastStage = samples.first?.stageIndex ?? 0
+        
+        for sample in samples {
+            if sample.stageIndex != lastStage {
+                boundaries.append(sample.timestamp)
+                lastStage = sample.stageIndex
+            }
+        }
+        return boundaries
+    }
+    
+    private func extractExecutedStageNames(for shot: ShotRecord) -> [String] {
+        if let stages = shot.profileSnapshot?.stages, !stages.isEmpty {
+            return stages.map(\.name)
+        }
+        return ["Infuse", "Ramp", "Extract", "Decline"]
+    }
+    
+    private func brewRatio(dose: Double, yield: Double) -> String {
+        guard dose > 0 else { return "1:—" }
+        let ratio = yield / dose
+        return String(format: "1:%.1f", ratio)
     }
     
     // MARK: - Deletion & Traversal Actions
@@ -402,26 +702,6 @@ public struct ShotHistoryBrowserView: View {
     private func selectNextShot() {
         guard let idx = selectedIndex, canStepForward else { return }
         selectedShotID = filteredShots[idx + 1].id
-    }
-    
-    // MARK: - Helpers
-    
-    private func legendItem(color: Color, label: String) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text(label).font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
-        }
-    }
-    
-    private func summaryMetric(label: String, val: String, highlight: Bool = false) -> some View {
-        VStack(spacing: 2) {
-            Text(val)
-                .font(.system(size: 14, weight: .black, design: .monospaced))
-                .foregroundStyle(highlight ? Color.telemetryWeight : .white)
-            Text(label.uppercased())
-                .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                .foregroundStyle(.tertiary)
-        }
     }
     
     private func formattedDate(_ date: Date) -> String {
