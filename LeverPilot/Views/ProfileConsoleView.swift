@@ -37,8 +37,9 @@ public struct ProfileConsoleView: View {
     // Debug desk stimulation: primed scenario bypassing physical BLE
     @State private var primedScenario: ShotRecord? = nil
     
-    // Active Configure Modal State
+    // Active Modals State
     @State private var isShowingOverridesSheet: Bool = false
+    @State private var isShowingSummarySheet: Bool = false
     
     // Pre-Flight Diagnostic Alert State
     @State private var isShowingPreFlightAlert: Bool = false
@@ -102,9 +103,16 @@ public struct ProfileConsoleView: View {
                             profile: profile,
                             accentColor: accentColor,
                             dose: sessionDose,
-                            isOverridden: profileStore.hasOverride(for: profile.id), // <--- Pass this
+                            isOverridden: profileStore.hasOverride(for: profile.id),
+                            onSummary: {
+                                isShowingSummarySheet = true
+                            },
                             onCustomize: {
                                 isShowingOverridesSheet = true
+                            },
+                            onArm: handleCenterPush,
+                            onStepProfile: { delta in
+                                stepProfile(by: delta)
                             }
                         )
                         .padding(.horizontal, 28)
@@ -187,6 +195,19 @@ public struct ProfileConsoleView: View {
                     }
                 )
             }
+        }
+        .sheet(isPresented: $isShowingSummarySheet) {
+            VStack(spacing: 16) {
+                Text("Summary Placeholder")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                Button("Done") {
+                    isShowingSummarySheet = false
+                }
+                .buttonStyle(.bordered)
+            }
+            .frame(minWidth: 400, minHeight: 300)
+            .background(Color.appCanvas)
         }
         // Actionable Pre-Flight Alert with Direct Link to Settings
         .alert("Cannot Start Brew", isPresented: $isShowingPreFlightAlert) {
