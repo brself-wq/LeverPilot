@@ -9,8 +9,6 @@ import MeticulousProfile
 
 public struct ShotHistoryBrowserView: View {
     let shotRecordStore: ShotRecordStore
-    
-    // Optional external hook if a parent coordinator wants to intercept replay
     var onReplayRequested: ((ShotRecord) -> Void)? = nil
     
     @State private var selectedShotID: String? = nil
@@ -69,7 +67,7 @@ public struct ShotHistoryBrowserView: View {
                 } else {
                     HStack(spacing: 0) {
                         masterShotList
-                            .frame(width: 310)
+                            .frame(minWidth: 260, idealWidth: 290, maxWidth: 310)
                         
                         Divider().background(Theme.Border.hair)
                         
@@ -102,7 +100,7 @@ public struct ShotHistoryBrowserView: View {
             titleVisibility: .visible,
             presenting: shotPendingDelete
         ) { shot in
-            Button("Delete Shot", role: .destructive) {
+            Button("Delete", role: .destructive) {
                 performDelete(shot: shot)
             }
             Button("Cancel", role: .cancel) {}
@@ -159,10 +157,10 @@ public struct ShotHistoryBrowserView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                 
-                TextField("Search profile...", text: $searchQuery)
+                TextField("Search...", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
-                    .frame(width: 200)
+                    .frame(minWidth: 100, idealWidth: 160, maxWidth: 200)
                 
                 if !searchQuery.isEmpty {
                     Button(action: { searchQuery = "" }) {
@@ -198,7 +196,7 @@ public struct ShotHistoryBrowserView: View {
                         Button {
                             triggerReplay(for: shot)
                         } label: {
-                            Label("Replay Shot", systemImage: "play.circle")
+                            Label("Replay", systemImage: "play.circle")
                         }
                         
                         Divider()
@@ -207,7 +205,7 @@ public struct ShotHistoryBrowserView: View {
                             shotPendingDelete = shot
                             showDeleteConfirmation = true
                         } label: {
-                            Label("Delete Shot", systemImage: "trash")
+                            Label("Delete", systemImage: "trash")
                         }
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
@@ -286,10 +284,10 @@ public struct ShotHistoryBrowserView: View {
     private func detailTelemetryPane(for shot: ShotRecord) -> some View {
         let peakPressure = shot.samples.map(\.pressure).max() ?? 0.0
         let peakFlow = shot.samples.map(\.flow).max() ?? 0.0
-        let yCeiling = calculateDynamicCeiling(peakPressure: peakPressure, peakFlow: peakFlow)
+        let yCeiling = calculateTightCeiling(peakPressure: peakPressure, peakFlow: peakFlow)
         
-        let maxTime = max(shot.duration, shot.samples.last?.timestamp ?? 0.0)
-        let xCeiling = max(20.0, ceil(maxTime / 5.0) * 5.0)
+        let maxSampleTime = shot.samples.last?.timestamp ?? shot.duration
+        let xCeiling = max(max(shot.duration, maxSampleTime) + 0.5, 10.0)
         
         return VStack(spacing: 0) {
             // 1. Dossier Header
@@ -303,21 +301,21 @@ public struct ShotHistoryBrowserView: View {
             // 2. High-Density Telemetry Chart
             telemetryChart(shot: shot, yCeiling: yCeiling, xCeiling: xCeiling)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
                 .padding(.bottom, 8)
             
             // 3. Stage Sequence Breadcrumbs
             stageBreadcrumbBar(for: shot)
                 .padding(.horizontal, 24)
-                .padding(.bottom, 12)
+                .padding(.bottom, 10)
             
             Divider().background(Theme.Border.hair)
             
             // 4. Integrated 4-Card Legend Footer
             telemetryLegendFooter(shot: shot, peakPressure: peakPressure, peakFlow: peakFlow)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
                 .background(Theme.Surface.footer)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -333,6 +331,7 @@ public struct ShotHistoryBrowserView: View {
                 Text(shot.profileName)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
                 
                 // Barista Shorthand: Temp · Dose In ➔ Yield Out · Ratio
                 HStack(spacing: 6) {
@@ -383,21 +382,22 @@ public struct ShotHistoryBrowserView: View {
     
     private func telemetryChart(shot: ShotRecord, yCeiling: Double, xCeiling: Double) -> some View {
         let maxWeight = max(shot.finalWeight, 1.0)
-        let weightFactor = (yCeiling * 0.75) / maxWeight
+        let weightFactor = (yCeiling * 0.78) / maxWeight
         let stageBoundaryTimes = extractStageBoundaryTimes(samples: shot.samples)
-        let ySteps: [Double] = stride(from: 0.0, through: yCeiling, by: 2.0).map { $0 }
+        
+        let yStride = yCeiling <= 6.0 ? 1.0 : 2.0
+        let ySteps: [Double] = stride(from: 0.0, through: yCeiling, by: yStride).map { $0 }
         
         return Chart {
-            // High-contrast vertical boundary lines where stage changes occur
+            // Stage divider hairlines
             ForEach(stageBoundaryTimes, id: \.self) { boundaryTime in
                 RuleMark(x: .value("Stage Divider", boundaryTime))
                     .lineStyle(StrokeStyle(lineWidth: 1.0, dash: [4, 3]))
                     .foregroundStyle(Color.white.opacity(0.22))
             }
             
-            // Actual extraction telemetry
+            // Telemetry traces
             ForEach(shot.samples) { sample in
-                // Pressure Trace (Solid Emerald)
                 LineMark(
                     x: .value("Time", sample.timestamp),
                     y: .value("Pressure", sample.pressure),
@@ -407,7 +407,6 @@ public struct ShotHistoryBrowserView: View {
                 .lineStyle(StrokeStyle(lineWidth: 2.2))
                 .interpolationMethod(.monotone)
                 
-                // Flow Trace (Solid Hydro Cyan)
                 LineMark(
                     x: .value("Time", sample.timestamp),
                     y: .value("Flow", sample.flow),
@@ -417,7 +416,6 @@ public struct ShotHistoryBrowserView: View {
                 .lineStyle(StrokeStyle(lineWidth: 1.8))
                 .interpolationMethod(.monotone)
                 
-                // Weight Trace (Continuous Trajectory Curve)
                 LineMark(
                     x: .value("Time", sample.timestamp),
                     y: .value("Weight", sample.weight * weightFactor),
@@ -428,7 +426,6 @@ public struct ShotHistoryBrowserView: View {
                 .interpolationMethod(.monotone)
             }
             
-            // Terminal Yield Dot Anchor
             if let last = shot.samples.last {
                 PointMark(
                     x: .value("Time", last.timestamp),
@@ -440,7 +437,6 @@ public struct ShotHistoryBrowserView: View {
         }
         .chartXScale(domain: 0...xCeiling)
         .chartYScale(domain: 0...yCeiling)
-        // Left Axis: Flow (mL/s)
         .chartYAxis {
             AxisMarks(position: .leading, values: ySteps) { val in
                 if let flowVal = val.as(Double.self) {
@@ -451,7 +447,6 @@ public struct ShotHistoryBrowserView: View {
                     }
                 }
             }
-            // Right Axis: Pressure (Bar) + Shared Horizontal Hairlines
             AxisMarks(position: .trailing, values: ySteps) { val in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
                     .foregroundStyle(Theme.Border.hair)
@@ -465,7 +460,7 @@ public struct ShotHistoryBrowserView: View {
             }
         }
         .chartXAxis {
-            AxisMarks(values: stride(from: 0.0, through: xCeiling, by: 5.0).map { $0 }) {
+            AxisMarks(values: stride(from: 0.0, through: xCeiling, by: xCeiling > 35 ? 10.0 : 5.0).map { $0 }) {
                 AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 4]))
                     .foregroundStyle(Theme.Border.hair)
                 AxisValueLabel()
@@ -499,7 +494,7 @@ public struct ShotHistoryBrowserView: View {
     // MARK: - 4-Card Legend Footer
     
     private func telemetryLegendFooter(shot: ShotRecord, peakPressure: Double, peakFlow: Double) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             legendMetricCard(
                 category: "PEAK",
                 title: "PRESSURE",
@@ -541,31 +536,34 @@ public struct ShotHistoryBrowserView: View {
         unit: String,
         swatchStyle: SwatchStyle
     ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             Text(category)
                 .font(.system(size: 8, weight: .black, design: .monospaced))
                 .foregroundStyle(.tertiary)
             
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 renderSwatch(style: swatchStyle)
                 Text(title)
                     .font(.system(size: 9, weight: .black, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             
-            HStack(alignment: .lastTextBaseline, spacing: 3) {
+            HStack(alignment: .lastTextBaseline, spacing: 2) {
                 Text(value)
-                    .font(.system(size: 18, weight: .black, design: .monospaced))
+                    .font(.system(size: 17, weight: .black, design: .monospaced))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                     .foregroundStyle(swatchColor(for: swatchStyle) ?? .white)
                 
                 Text(unit)
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .font(.system(size: 8, weight: .bold, design: .monospaced))
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card)
         .cornerRadius(Theme.Layout.cardRadius)
@@ -589,14 +587,14 @@ public struct ShotHistoryBrowserView: View {
         case .solid(let color):
             RoundedRectangle(cornerRadius: 1)
                 .fill(color)
-                .frame(width: 12, height: 2.5)
+                .frame(width: 10, height: 2.5)
         case .dotted(let color):
             HStack(spacing: 2) {
                 Circle().fill(color).frame(width: 2.5, height: 2.5)
                 Circle().fill(color).frame(width: 2.5, height: 2.5)
                 Circle().fill(color).frame(width: 2.5, height: 2.5)
             }
-            .frame(width: 12, height: 2.5)
+            .frame(width: 10, height: 2.5)
         case .none:
             EmptyView()
         }
@@ -621,11 +619,11 @@ public struct ShotHistoryBrowserView: View {
         }
     }
     
-    private func calculateDynamicCeiling(peakPressure: Double, peakFlow: Double) -> Double {
+    private func calculateTightCeiling(peakPressure: Double, peakFlow: Double) -> Double {
         let maxObserved = max(peakPressure, peakFlow)
-        let rawCeiling = maxObserved * 1.15
+        let rawCeiling = maxObserved * 1.08 // Tight 8% headroom
         
-        let steps: [Double] = [6.0, 8.0, 10.0, 12.0, 14.0]
+        let steps: [Double] = [5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0]
         for step in steps {
             if rawCeiling <= step { return step }
         }

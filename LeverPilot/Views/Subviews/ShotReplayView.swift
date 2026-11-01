@@ -19,7 +19,7 @@ public struct ShotReplayView: View {
     }
     
     public var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottomLeading) {
             Color.appCanvas
                 .ignoresSafeArea()
             
@@ -41,11 +41,10 @@ public struct ShotReplayView: View {
                 approachProgress: controller.approachProgress
             )
             
-            // Floating Transport Dock
+            // Draggable Transport Deck docked in the lower-left valley
             ShotPlaybackView(scenario: shot, controller: controller)
-                .frame(maxWidth: 540)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 20)
+                .padding(.leading, 14)
+                .padding(.bottom, 12)
         }
         .overlay(alignment: .topTrailing) {
             Button(action: {
