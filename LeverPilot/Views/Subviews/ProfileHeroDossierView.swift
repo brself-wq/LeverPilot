@@ -5,6 +5,9 @@
 
 import SwiftUI
 import MeticulousProfile
+#if os(macOS)
+import AppKit
+#endif
 
 public struct ProfileHeroDossierView: View {
     let profile: Profile
@@ -75,7 +78,7 @@ public struct ProfileHeroDossierView: View {
                     
                     Spacer()
                     
-                    // Bottom: Specs (Left) & Vertically Stacked Action Rail (Right)
+                    // Bottom: Specs (Left) & Pure Capsule Bordered Actions (Right)
                     HStack(alignment: .bottom, spacing: 12) {
                         specCard(icon: "cup.and.saucer.fill", title: "Dose", val: String(format: "%.1fg", dose))
                         specCard(icon: "scalemass.fill", title: "Final Weight", val: String(format: "%.1fg", profile.finalWeight))
@@ -83,7 +86,7 @@ public struct ProfileHeroDossierView: View {
                         
                         Spacer()
                         
-                        // Vertically Stacked Action Rail
+                        // Action Rail (Pure Apple Capsule Pills across Mac & iOS)
                         actionRail
                     }
                 }
@@ -96,8 +99,14 @@ public struct ProfileHeroDossierView: View {
                 RoundedRectangle(cornerRadius: 18)
                     .stroke(Color.white.opacity(0.08), lineWidth: 1)
             )
+            // macOS: Trackpad Active-Touch Horizontal Flick Monitor (No Momentum)
+            #if os(macOS)
+            .background(
+                MacTrackpadMonitorOverlay(onSwipe: onStepProfile)
+            )
+            #endif
+            // iPadOS / iOS: Direct Touch Swipe
             #if !os(macOS)
-            // Touch Swipe Pagination (iPadOS only)
             .gesture(
                 DragGesture(minimumDistance: 25)
                     .onEnded { value in
@@ -118,33 +127,30 @@ public struct ProfileHeroDossierView: View {
         .frame(maxWidth: 1040, minHeight: 280, idealHeight: 380)
     }
     
-    // MARK: - Vertically Stacked Right Action Rail
+    // MARK: - Vertically Stacked Right Action Rail (Capsule Shapes)
     
     private var actionRail: some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: 8) {
             // 1. Summary Button (Inspection)
             Button(action: onSummary) {
                 HStack(spacing: 6) {
                     Image(systemName: "list.bullet.rectangle")
-                        .font(.system(size: 11, weight: .semibold))
                     Text("Summary")
-                        .font(.system(size: 11, weight: .bold))
                 }
-                .frame(minWidth: 106, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .font(.system(size: 11, weight: .bold))
+                .frame(minWidth: 92, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
             }
-            .buttonStyle(ActionRailButtonStyle())
-            .foregroundStyle(.white.opacity(0.85))
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule) // <--- Forces pure capsule on macOS & iOS
+            .tint(.white.opacity(0.85))
             
             // 2. Configure Button (Tuning / Overrides)
             Button(action: onCustomize) {
                 HStack(spacing: 6) {
                     Image(systemName: "slider.horizontal.3")
-                        .font(.system(size: 11, weight: .semibold))
                     Text("Configure")
-                        .font(.system(size: 11, weight: .bold))
                     
                     if isOverridden {
                         Circle()
@@ -153,13 +159,14 @@ public struct ProfileHeroDossierView: View {
                             .shadow(color: .white.opacity(0.6), radius: 2)
                     }
                 }
-                .frame(minWidth: 106, alignment: .leading)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .contentShape(Rectangle())
+                .font(.system(size: 11, weight: .bold))
+                .frame(minWidth: 92, alignment: .leading)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
             }
-            .buttonStyle(ActionRailButtonStyle())
-            .foregroundStyle(.white.opacity(0.85))
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule) // <--- Forces pure capsule on macOS & iOS
+            .tint(.white.opacity(0.85))
         }
     }
     
@@ -228,19 +235,7 @@ public struct ProfileHeroDossierView: View {
     }
 }
 
-// MARK: - Button Styles
-
-private struct ActionRailButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.white.opacity(0.12) : Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .strokeBorder(Color.white.opacity(configuration.isPressed ? 0.20 : 0.10), lineWidth: 1)
-            )
-    }
-}
+// MARK: - Tactile Mechanical Press Style for Hero Artwork
 
 private struct TactileArtworkButtonStyle: ButtonStyle {
     let accentColor: Color
@@ -261,3 +256,107 @@ private struct TactileArtworkButtonStyle: ButtonStyle {
             .animation(.spring(response: 0.24, dampingFraction: 0.65), value: configuration.isPressed)
     }
 }
+
+// MARK: - macOS Precise Trackpad Event Monitor (Strict 1:1 Swipe, No Momentum)
+
+#if os(macOS)
+private struct MacTrackpadMonitorOverlay: NSViewRepresentable {
+    let onSwipe: (Int) -> Void
+    
+    func makeNSView(context: Context) -> TrackpadMonitorNSView {
+        let view = TrackpadMonitorNSView()
+        view.onSwipe = onSwipe
+        return view
+    }
+    
+    func updateNSView(_ nsView: TrackpadMonitorNSView, context: Context) {
+        nsView.onSwipe = onSwipe
+    }
+    
+    final class TrackpadMonitorNSView: NSView {
+        var onSwipe: ((Int) -> Void)?
+        private var monitor: Any?
+        private var accumulatedDeltaX: CGFloat = 0.0
+        private var hasTriggeredInCurrentTouch: Bool = false
+        private var lastTriggerTime: Date = .distantPast
+        
+        // Calibrated threshold matching iOS tactile drag resistance
+        private let threshold: CGFloat = 48.0
+        private let cooldownDuration: TimeInterval = 0.35
+        
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                setupMonitor()
+            } else {
+                teardownMonitor()
+            }
+        }
+        
+        private func setupMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                guard let self = self,
+                      let window = self.window,
+                      event.window == window,
+                      event.hasPreciseScrollingDeltas else {
+                    return event
+                }
+                
+                // CRITICAL: Reject all synthetic momentum inertia deltas.
+                // Swiping only registers while fingers are physically on the trackpad.
+                guard event.momentumPhase.isEmpty else {
+                    return event
+                }
+                
+                // Only monitor when cursor is hovering over the card
+                let mouseLocation = window.mouseLocationOutsideOfEventStream
+                let localPoint = self.convert(mouseLocation, from: nil)
+                guard self.bounds.contains(localPoint) else {
+                    return event
+                }
+                
+                if event.phase == .began {
+                    self.accumulatedDeltaX = 0.0
+                    self.hasTriggeredInCurrentTouch = false
+                }
+                
+                let now = Date()
+                let isCooledDown = now.timeIntervalSince(self.lastTriggerTime) >= self.cooldownDuration
+                
+                if !self.hasTriggeredInCurrentTouch && isCooledDown {
+                    self.accumulatedDeltaX += event.scrollingDeltaX
+                    
+                    if abs(self.accumulatedDeltaX) > self.threshold {
+                        // Two-finger flick left (deltaX < 0) advances forward (+1)
+                        // Two-finger flick right (deltaX > 0) steps backward (-1)
+                        let direction = self.accumulatedDeltaX < 0 ? 1 : -1
+                        self.onSwipe?(direction)
+                        
+                        self.hasTriggeredInCurrentTouch = true
+                        self.lastTriggerTime = now
+                    }
+                }
+                
+                if event.phase == .ended || event.phase == .cancelled {
+                    self.accumulatedDeltaX = 0.0
+                    self.hasTriggeredInCurrentTouch = false
+                }
+                
+                return event
+            }
+        }
+        
+        private func teardownMonitor() {
+            if let monitor = monitor {
+                NSEvent.removeMonitor(monitor)
+                self.monitor = nil
+            }
+        }
+        
+        deinit {
+            teardownMonitor()
+        }
+    }
+}
+#endif

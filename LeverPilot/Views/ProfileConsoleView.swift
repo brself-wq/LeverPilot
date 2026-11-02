@@ -197,17 +197,18 @@ public struct ProfileConsoleView: View {
             }
         }
         .sheet(isPresented: $isShowingSummarySheet) {
-            VStack(spacing: 16) {
-                Text("Summary Placeholder")
-                    .font(.headline)
-                    .foregroundStyle(.white)
-                Button("Done") {
-                    isShowingSummarySheet = false
-                }
-                .buttonStyle(.bordered)
+            if let session = sessionProfile {
+                ProfileSummarySheet(
+                    profile: session,
+                    baseProfile: catalogProfile ?? session,
+                    dose: sessionDose,
+                    defaultDose: settings.defaultDose,
+                    hasOverride: profileStore.hasOverride(for: session.id),
+                    onDismiss: {
+                        isShowingSummarySheet = false
+                    }
+                )
             }
-            .frame(minWidth: 400, minHeight: 300)
-            .background(Color.appCanvas)
         }
         // Actionable Pre-Flight Alert with Direct Link to Settings
         .alert("Cannot Start Brew", isPresented: $isShowingPreFlightAlert) {
