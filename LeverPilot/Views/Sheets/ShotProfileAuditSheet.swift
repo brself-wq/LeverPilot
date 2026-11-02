@@ -29,23 +29,24 @@ public struct ShotProfileAuditSheet: View {
             
             Divider().background(Theme.Border.hair)
             
-            ScrollView {
+            // Scrollable Content Canvas (Vertical Fluidity)
+            ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 20) {
                     // 1. Programmed Recipe Inputs (Ground Truth Setpoints)
                     programmedInputsStrip
                     
-                    // 2. Tabular Stage Ledger
+                    // 2. Tabular Stage Ledger (Horizontal & Vertical Resilience)
                     stagesLedger
                     
-                    // 3. Coffee & Grind Context (Conditional Footer)
-                    if hasCoffeeContext {
-                        coffeeContextCard
+                    // 3. Profile Notes (Conditional Footer)
+                    if hasProfileNotes {
+                        profileNotesCard
                     }
                 }
                 .padding(24)
             }
         }
-        .frame(minWidth: 560, minHeight: 460)
+        .frame(minWidth: 560, minHeight: 480)
         .background(Color.appCanvas)
     }
     
@@ -121,18 +122,20 @@ public struct ShotProfileAuditSheet: View {
                 Spacer()
             }
             
-            // Programmed Profile Variables (if any)
+            // Programmed Profile Variables (Horizontally Scrollable if many)
             if let vars = profile?.variables, !vars.isEmpty {
-                HStack(spacing: 8) {
-                    ForEach(vars, id: \.key) { v in
-                        let unit = unitLabels[v.type.rawValue] ?? ""
-                        Text("$\(v.key): \(formatValue(v.value))\(unit)")
-                            .font(.system(size: 9, weight: .bold, design: .monospaced))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Color.white.opacity(0.04))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(vars, id: \.key) { v in
+                            let unit = unitLabels[v.type.rawValue] ?? ""
+                            Text("$\(v.key): \(formatValue(v.value))\(unit)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(Color.white.opacity(0.04))
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        }
                     }
                 }
                 .padding(.top, 2)
@@ -165,7 +168,7 @@ public struct ShotProfileAuditSheet: View {
         }
     }
     
-    // MARK: - 2. Tabular Stage Ledger (Low-Chrome Grid)
+    // MARK: - 2. Tabular Stage Ledger (With Horizontal Scroll Resilience)
     
     private var stagesLedger: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -174,20 +177,23 @@ public struct ShotProfileAuditSheet: View {
                 .foregroundStyle(.tertiary)
             
             if let stages = profile?.stages, !stages.isEmpty {
-                VStack(spacing: 0) {
-                    // Table Header Row
-                    tableHeader
-                    
-                    Divider().background(Theme.Border.hair)
-                    
-                    // Table Rows with Hairline Separators
-                    ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
-                        stageTableRow(index: index + 1, stage: stage)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        // Table Header Row
+                        tableHeader
                         
-                        if index < stages.count - 1 {
-                            Divider().background(Theme.Border.hair.opacity(0.5))
+                        Divider().background(Theme.Border.hair)
+                        
+                        // Table Rows with Hairline Separators
+                        ForEach(Array(stages.enumerated()), id: \.offset) { index, stage in
+                            stageTableRow(index: index + 1, stage: stage)
+                            
+                            if index < stages.count - 1 {
+                                Divider().background(Theme.Border.hair.opacity(0.5))
+                            }
                         }
                     }
+                    .frame(minWidth: 560, alignment: .leading)
                 }
                 .background(Theme.Surface.card)
                 .cornerRadius(Theme.Layout.cardRadius)
@@ -213,13 +219,13 @@ public struct ShotProfileAuditSheet: View {
             Text("TYPE")
                 .frame(width: 70, alignment: .leading)
             Text("TARGET")
-                .frame(width: 110, alignment: .leading)
+                .frame(width: 100, alignment: .leading)
             Text("EXIT RULES")
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: 8, weight: .heavy, design: .monospaced))
         .foregroundStyle(.tertiary)
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 8)
     }
     
@@ -227,7 +233,7 @@ public struct ShotProfileAuditSheet: View {
         let isPressure = stage.type == .pressure
         let swatchColor = isPressure ? Theme.Telemetry.pressure : Theme.Telemetry.flow
         
-        return HStack(spacing: 12) {
+        return HStack(alignment: .center, spacing: 12) {
             // #
             Text(String(format: "%02d", index))
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
@@ -238,7 +244,7 @@ public struct ShotProfileAuditSheet: View {
             Text(stage.name.uppercased())
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white)
-                .lineLimit(1)
+                .lineLimit(2)
                 .frame(minWidth: 100, alignment: .leading)
             
             // Type Pill
@@ -256,15 +262,15 @@ public struct ShotProfileAuditSheet: View {
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(swatchColor)
                 .lineLimit(1)
-                .frame(width: 110, alignment: .leading)
+                .frame(width: 100, alignment: .leading)
             
-            // Exit Rules & Limits
-            VStack(alignment: .leading, spacing: 2) {
+            // Exit Rules & Limits (Unconstrained, Allows Multi-Line Wrap)
+            VStack(alignment: .leading, spacing: 3) {
                 if let triggers = stage.exitTriggers, !triggers.isEmpty {
-                    Text(triggers.map { formattedExitTrigger($0) }.joined(separator: " • "))
+                    Text(triggers.map { formattedExitTrigger($0) }.joined(separator: "  •  "))
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true) // Prevents ellipsis truncation
                 } else {
                     Text("Manual Cutoff")
                         .font(.system(size: 9, design: .monospaced))
@@ -277,20 +283,23 @@ public struct ShotProfileAuditSheet: View {
                         .foregroundStyle(Color.orange.opacity(0.85))
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: 200, maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
     
-    // MARK: - 3. Coffee & Grind Context (Conditional Footer)
+    // MARK: - 3. Profile Notes (Conditional Footer)
     
-    private var hasCoffeeContext: Bool {
-        (profile?.display?.description != nil)
+    private var hasProfileNotes: Bool {
+        if let desc = profile?.display?.description ?? profile?.display?.shortDescription {
+            return !desc.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        return false
     }
     
     @ViewBuilder
-    private var coffeeContextCard: some View {
+    private var profileNotesCard: some View {
         if let desc = profile?.display?.description ?? profile?.display?.shortDescription, !desc.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 Text("PROFILE NOTES")

@@ -16,6 +16,7 @@ public struct ShotHistoryBrowserView: View {
     @State private var shotPendingDelete: ShotRecord? = nil
     @State private var showDeleteConfirmation: Bool = false
     @State private var shotForReplay: ShotRecord? = nil
+    @State private var shotForProfileAudit: ShotRecord? = nil
     
     public init(
         shotRecordStore: ShotRecordStore,
@@ -94,6 +95,12 @@ public struct ShotHistoryBrowserView: View {
             }
         }
         #endif
+        // Profile Snapshot Audit Sheet (Universal across macOS & iOS)
+        .sheet(item: $shotForProfileAudit) { shot in
+            ShotProfileAuditSheet(shot: shot) {
+                shotForProfileAudit = nil
+            }
+        }
         .confirmationDialog(
             "Delete Shot Record?",
             isPresented: $showDeleteConfirmation,
@@ -354,27 +361,51 @@ public struct ShotHistoryBrowserView: View {
             
             Spacer()
             
-            // Explicit Playback / Live Replay Action Trigger
-            Button {
-                triggerReplay(for: shot)
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 9, weight: .bold))
-                    Text("Replay")
-                        .font(.system(size: 11, weight: .bold))
+            HStack(spacing: 8) {
+                // Archived Profile Audit Action Trigger
+                Button {
+                    shotForProfileAudit = shot
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "list.bullet.rectangle")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("Profile")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Theme.Surface.control)
+                    .foregroundStyle(.white)
+                    .cornerRadius(Theme.Layout.controlRadius)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
+                            .stroke(Theme.Border.subtle, lineWidth: 1)
+                    )
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .background(Theme.Surface.control)
-                .foregroundStyle(.white)
-                .cornerRadius(Theme.Layout.controlRadius)
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
-                        .stroke(Theme.Border.subtle, lineWidth: 1)
-                )
+                .buttonStyle(.plain)
+                
+                // Explicit Playback / Live Replay Action Trigger
+                Button {
+                    triggerReplay(for: shot)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("Replay")
+                            .font(.system(size: 11, weight: .bold))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(Theme.Surface.control)
+                    .foregroundStyle(.white)
+                    .cornerRadius(Theme.Layout.controlRadius)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
+                            .stroke(Theme.Border.subtle, lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
     
