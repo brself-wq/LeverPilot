@@ -89,19 +89,19 @@ Arms the profile as the active recipe for subsequent lever pulls.
 - Response: 200 OK {"name": "<name>", "id": "<id>"} if found, 404 Not Found if missing.
 
 ---
-
 ## 4. Shot History Endpoints (/api/v1/history)
 
-Matches SearchParams and search_history from shot_database.py. Both GET and POST are supported.
+Matches SearchParams and search_history from shot_database.py and HistoryHandler from api/history.py. Both GET and POST are supported.
 
 ### 4.1 Search Parameters
 - query: String (fuzzy search on profile name and stage name via FTS)
-- ids: Array of String UUIDs or Integer DB keys
+- ids: Array of String UUIDs or Integer DB keys (mixed types allowed; matches db_key, shot uuid, or profile id)
 - start_date / end_date: Float Unix timestamp (seconds)
 - order_by: ["date"] or ["profile"]
 - sort: "desc" or "asc"
-- max_results: Integer (default: 20)
+- max_results: Integer (default: 20; values <= 0 disable the limit and return all matching entries)
 - dump_data: Boolean (default: true)
+- Error Handling: Malformed JSON returns 400 Bad Request; schema validation errors return 422 Unprocessable Entity.
 
 ### 4.2 Top-Level History Entry Schema
 Matches shot_database.py search_history:
@@ -110,13 +110,11 @@ Matches shot_database.py search_history:
       "id": "15EC7617-A893-4B56-90ED-3ED88D8667BB",
       "db_key": 1,
       "time": 1730198010.0,
-      "file": "2026-10-26/07:17:00.shot.json.zst",
-      "debug_file": null,
+      "file": "15EC7617-A893-4B56-90ED-3ED88D8667BB.json",
       "name": "Slinky",
       "push_to_brew_time": 0,
       "profile": {
         "id": "prof-uuid",
-        "db_key": 1,
         "name": "Slinky",
         "author": "Barista",
         "author_id": "local",
@@ -127,40 +125,57 @@ Matches shot_database.py search_history:
       "data": [ ... ]
     }
 
-Note:
-- If dump_data is false: data is null.
-- If dump_data is true: data is populated with the time-series points.
+Invariants:
+- time: Unix epoch seconds (Float).
+- dump_data == false: data MUST be null (clients requiring telemetry series must request dump_data == true).
+- dump_data == true: data is populated with monotonic time-series points.
 
 ### 4.3 Telemetry Data Point Schema (data)
-Matches formated_data from shot_manager.py:
+Canonical core fields match formated_data from shot_manager.py; extended sensors fields match shot_debug_manager.py / MeticAI shotsRead.ts (sensors.external_1):
 
     {
-      "time": 0,
-      "profile_time": 0,
-      "status": "Soak",
+      "time": 10151,
+      "profile_time": 10151,
+      "status": "Ramp & Extract",
       "shot": {
-        "pressure": 0.0,
-        "flow": 0.0,
-        "weight": 0.0,
-        "gravimetric_flow": 0.0,
+        "pressure": 3.2,
+        "flow": 0.7,
+        "weight": 1.8,
+        "temperature": 90.0,
+        "gravimetric_flow": 0.7,
         "setpoints": {
-          "pressure": 3.0,
-          "flow": 2.2,
-          "temperature": 88.0
+          "pressure": 0.0,
+          "flow": 1.0,
+          "temperature": 90.0
         }
       },
       "sensors": {
-        "p": 0.0,
-        "t_ext_1": 88.0,
-        "t_bar_up": 88.0,
-        "t_bar_md": 88.0,
-        "t_bar_mu": 88.0,
-        "t_bar_down": 88.0,
-        "t_tube": 88.0,
-        "w_stat": true
+        "external_1": 90.0,
+        "external_2": 90.0,
+        "bar_up": 90.0,
+        "bar_mid_up": 90.0,
+        "bar_mid_down": 90.0,
+        "bar_down": 90.0,
+        "tube": 90.0,
+        "valve": 90.0,
+        "motor_position": 100.0,
+        "motor_speed": 0.0,
+        "motor_power": 0.0,
+        "motor_current": 0.0,
+        "bandheater_power": 0.0,
+        "preassure_sensor": 3.2,
+        "adc_0": 0.0,
+        "adc_1": 0.0,
+        "adc_2": 0.0,
+        "adc_3": 0.0,
+        "water_status": true
       }
     }
 
+Invariants:
+- Timebase (time & profile_time): Both are integer milliseconds relative to shot start (t_0 = 0) and MUST be monotonically non-decreasing across all extraction stages (never reset per stage). profile_time pauses only during status == "retracting", while time continues monotonically.
+- status: Must match the active profile stage.name (or "retracting" / "heating" / "extracting" when outside profile stages).
+- Numeric safety: All floating-point fields must be finite (no NaN, Infinity, or -0).
 ---
 
 ## 5. Machine & Action Contract
