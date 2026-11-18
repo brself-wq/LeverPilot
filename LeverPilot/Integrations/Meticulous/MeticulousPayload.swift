@@ -10,12 +10,13 @@ import MeticulousProfile
 
 extension Double {
     /// Strictly protects against JSON serialization crashes or client parser faults
-    /// caused by IEEE 754 NaN or +/-Infinity values.
+    /// caused by IEEE 754 NaN, +/-Infinity, or negative zero (-0.0) values.
     public nonisolated var sanitizedTelemetry: Double {
         if self.isNaN || self.isInfinite {
             return 0.0
         }
-        return (self * 10.0).rounded() / 10.0
+        let rounded = (self * 10.0).rounded() / 10.0
+        return rounded == 0.0 ? 0.0 : rounded
     }
 }
 
@@ -250,9 +251,49 @@ public nonisolated struct MeticulousDefaultProfilesResponse: Codable, Sendable {
 
 // MARK: - History Query Parameters Contract (Matching SearchParams in shot_database.py)
 
+public nonisolated enum MeticulousQueryID: Codable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral, ExpressibleByIntegerLiteral {
+    case int(Int)
+    case string(String)
+
+    public init(stringLiteral value: String) {
+        self = .string(value)
+    }
+
+    public init(integerLiteral value: Int) {
+        self = .int(value)
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let intVal = try? container.decode(Int.self) {
+            self = .int(intVal)
+        } else if let strVal = try? container.decode(String.self) {
+            self = .string(strVal)
+        } else {
+            throw DecodingError.typeMismatch(
+                MeticulousQueryID.self,
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Expected String UUID or Int db_key"
+                )
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .int(let value):
+            try container.encode(value)
+        case .string(let value):
+            try container.encode(value)
+        }
+    }
+}
+
 public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
     public let query: String?
-    public let ids: [String]?
+    public let ids: [MeticulousQueryID]?
     public let startDate: String?
     public let endDate: String?
     public let orderBy: [String]?
@@ -262,7 +303,7 @@ public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
 
     public init(
         query: String? = nil,
-        ids: [String]? = nil,
+        ids: [MeticulousQueryID]? = nil,
         startDate: String? = nil,
         endDate: String? = nil,
         orderBy: [String]? = nil,
@@ -278,6 +319,10 @@ public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
         self.sort = sort
         self.maxResults = maxResults
         self.dumpData = dumpData
+    }
+
+    public init(ids: [String]) {
+        self.init(ids: ids.map { .string($0) })
     }
 
     enum CodingKeys: String, CodingKey {

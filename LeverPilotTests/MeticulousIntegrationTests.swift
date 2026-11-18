@@ -161,6 +161,7 @@ final class MeticulousIntegrationTests: XCTestCase {
         let p1 = data[1]
         XCTAssertEqual(p1.status, "Ramp & Extract")
         XCTAssertEqual(p1.time, 8000)
+        XCTAssertEqual(p1.profileTime, 8000)
         XCTAssertEqual(p1.shot.setpoints.pressure, 6.0)
     }
     
@@ -268,6 +269,90 @@ final class MeticulousIntegrationTests: XCTestCase {
         XCTAssertEqual(historyArray.count, 1)
         let firstEntry = historyArray[0]
         XCTAssertNil(firstEntry["data"], "dump_data=false must not include the data array")
+    }
+
+    func test_server_history_post_integerIds_returnsMatchingShot() async throws {
+        let server = MeticulousServer.shared
+        let s1 = makeFixtureShotRecord(id: "shot-alpha")
+        let s2 = makeFixtureShotRecord(id: "shot-beta")
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { [s1, s2] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // dbKey 2 corresponds to s2 ("shot-beta")
+        let (data, status) = try await httpPost(path: "/api/v1/history", body: #"{"ids":[2],"dump_data":true}"#)
+        XCTAssertEqual(status, 200)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let history = try XCTUnwrap(json["history"] as? [[String: Any]])
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?["id"] as? String, "shot-beta")
+        XCTAssertNotNil(history.first?["data"] as? [[String: Any]])
+    }
+
+    func test_server_history_post_dumpDataFalse_strictlyOmitsData() async throws {
+        let server = MeticulousServer.shared
+        let s1 = makeFixtureShotRecord(id: "shot-alpha")
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { [s1] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        // INV-03 guardrail: never band-aid dump_data:false by returning data
+        let (data, status) = try await httpPost(path: "/api/v1/history", body: #"{"max_results":1000,"dump_data":false}"#)
+        XCTAssertEqual(status, 200)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let history = try XCTUnwrap(json["history"] as? [[String: Any]])
+        XCTAssertEqual(history.count, 1)
+        XCTAssertNil(history.first?["data"])
+    }
+
+    func test_server_history_post_maxResultsZeroAndNegative_returnsAllShots() async throws {
+        let server = MeticulousServer.shared
+        let shots = (1...25).map { makeFixtureShotRecord(id: "shot-\($0)") }
+        
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { shots }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        for limit in [0, -1] {
+            let (data, status) = try await httpPost(path: "/api/v1/history", body: #"{"max_results":\#(limit),"dump_data":false}"#)
+            XCTAssertEqual(status, 200)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let history = try XCTUnwrap(json["history"] as? [[String: Any]])
+            XCTAssertEqual(history.count, 25, "INV-04: max_results=\(limit) must return all 25 shots")
+        }
+    }
+
+    func test_server_history_post_malformedJson_returns400() async throws {
+        let server = MeticulousServer.shared
+        let record = makeFixtureShotRecord()
+        await server.configure(
+            port: Int(testPort),
+            isEnabled: true,
+            isTraceLoggingEnabled: false,
+            shotProvider: { [record] }
+        )
+        try await Task.sleep(nanoseconds: 150_000_000)
+        defer { Task { await server.stop() } }
+        
+        let (_, status) = try await httpPost(path: "/api/v1/history", body: "{not-valid-json")
+        XCTAssertEqual(status, 400)
     }
 
     // MARK: - Profile Lifecycle Tests
@@ -485,10 +570,22 @@ final class MeticulousIntegrationTests: XCTestCase {
         XCTAssertEqual(httpResponse.statusCode, 200, "Route \(path) should respond with HTTP 200")
         return data
     }
+
+    private func httpPost(path: String, body: String) async throws -> (Data, Int) {
+        let url = URL(string: "http://127.0.0.1:\(testPort)\(path)")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body.data(using: .utf8)
+        request.timeoutInterval = 2.0
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let httpResponse = try XCTUnwrap(response as? HTTPURLResponse)
+        return (data, httpResponse.statusCode)
+    }
     
-    private func makeFixtureShotRecord() -> ShotRecord {
+    private func makeFixtureShotRecord(id: String = "fixture-shot-123") -> ShotRecord {
         ShotRecord(
-            id: "fixture-shot-123",
+            id: id,
             profileId: "profile-morning",
             profileName: "Morning Pull",
             finalWeight: 38.2,

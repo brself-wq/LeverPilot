@@ -22,6 +22,22 @@ final class MeticulousContractTests: XCTestCase {
         XCTAssertEqual(2.189.sanitizedTelemetry, 2.2)
     }
 
+    func test_sanitizedTelemetry_normalizesNegativeZeroToPositiveZero() throws {
+        let sanitized = (-0.04).sanitizedTelemetry
+        XCTAssertEqual(sanitized.bitPattern, (0.0).bitPattern, "INV-07: -0.0 must normalize to +0.0")
+
+        let telemetry = MeticulousShotTelemetry(
+            pressure: 1.0,
+            flow: -0.04,
+            weight: 0.0,
+            temperature: 90.0,
+            gravimetricFlow: -0.02
+        )
+        let data = try JSONEncoder().encode(telemetry)
+        let jsonStr = try XCTUnwrap(String(data: data, encoding: .utf8))
+        XCTAssertFalse(jsonStr.contains("-0"), "INV-07: Encoded JSON must not emit -0: \(jsonStr)")
+    }
+
     // MARK: - 2. Listing vs History Payload Invariants
     
     func test_toMeticulousListingEntry_strictlyOmitsDataPayload() throws {
@@ -74,10 +90,46 @@ final class MeticulousContractTests: XCTestCase {
         // Stage index 0 must map to profile stage name "Pre-infusion"
         XCTAssertEqual(dataPoints?[0].status, "Pre-infusion")
         XCTAssertEqual(dataPoints?[0].time, 0)
+        XCTAssertEqual(dataPoints?[0].profileTime, 0)
         
         // Stage index 1 must map to profile stage name "Extraction"
         XCTAssertEqual(dataPoints?[1].status, "Extraction")
         XCTAssertEqual(dataPoints?[1].time, 8000)
+        XCTAssertEqual(dataPoints?[1].profileTime, 8000, "INV-01: profile_time must be monotonic shot-elapsed ms, not reset per stage")
+    }
+
+    func test_toMeticulousHistoryEntry_threeStageProfileTimeMonotonic() throws {
+        let profile = Profile(
+            name: "Three-Stage",
+            id: "prof-3",
+            author: "Tester",
+            authorId: "local",
+            temperature: 90.0,
+            finalWeight: 40.0,
+            stages: [
+                Stage(name: "Soak", key: "s1", type: .pressure, dynamics: Dynamics(points: [Point(0, 3.0)], over: .time)),
+                Stage(name: "Ramp", key: "s2", type: .flow, dynamics: Dynamics(points: [Point(0, 2.0)], over: .time)),
+                Stage(name: "Taper", key: "s3", type: .flow, dynamics: Dynamics(points: [Point(0, 1.0)], over: .time))
+            ]
+        )
+        let record = ShotRecord(
+            id: "shot-3-stage",
+            profileId: "prof-3",
+            profileName: "Three-Stage",
+            finalWeight: 40.0,
+            targetWeight: 40.0,
+            brewTemperature: 90.0,
+            samples: [
+                ShotSample(timestamp: 0.0, pressure: 1.0, flow: 0.0, weight: 0.0, stageIndex: 0),
+                ShotSample(timestamp: 10.0, pressure: 3.0, flow: 0.5, weight: 1.7, stageIndex: 0),
+                ShotSample(timestamp: 10.1, pressure: 3.2, flow: 0.7, weight: 1.8, stageIndex: 1),
+                ShotSample(timestamp: 27.7, pressure: 6.7, flow: 2.0, weight: 32.0, stageIndex: 1),
+                ShotSample(timestamp: 27.8, pressure: 6.9, flow: 2.2, weight: 32.4, stageIndex: 2),
+                ShotSample(timestamp: 33.4, pressure: 0.0, flow: 0.1, weight: 40.0, stageIndex: 2)
+            ]
+        )
+        let points = try XCTUnwrap(record.toMeticulousHistoryEntry(dbKey: 1, catalog: [profile]).data)
+        XCTAssertEqual(points.map(\.profileTime), [0, 10000, 10100, 27700, 27800, 33400])
     }
 
     // MARK: - 3. Query Parameter Decoding (Failing Tests: Red)

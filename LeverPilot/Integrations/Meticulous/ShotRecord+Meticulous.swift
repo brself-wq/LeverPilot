@@ -90,7 +90,7 @@ extension ShotRecord {
         let stages = resolvedProfile.stages
         let profileVariables = resolvedProfile.variables
         
-        // Track the timestamp where each stage index first appears
+        // Track the timestamp where each stage index first appears for stage-relative knot interpolation
         var stageStartTimes: [Int: Double] = [:]
         for sample in samples {
             if stageStartTimes[sample.stageIndex] == nil {
@@ -98,11 +98,14 @@ extension ShotRecord {
             }
         }
 
-        let telemetryPoints: [MeticulousDataPoint] = samples.map { sample in
+        var telemetryPoints: [MeticulousDataPoint] = []
+        telemetryPoints.reserveCapacity(samples.count)
+        var lastNonRetractingMs = 0
+
+        for sample in samples {
             let elapsedMs = Int((sample.timestamp * 1000.0).rounded())
             let stageStart = stageStartTimes[sample.stageIndex] ?? sample.timestamp
             let stageRelativeSec = max(0.0, sample.timestamp - stageStart)
-            let profileTimeMs = Int((stageRelativeSec * 1000.0).rounded())
             
             let stageStatus: String
             let targetSetpoints: (pressure: Double, flow: Double)
@@ -117,6 +120,16 @@ extension ShotRecord {
             } else {
                 stageStatus = "extracting"
                 targetSetpoints = (0.0, 0.0)
+            }
+
+            // INV-01: profile_time is monotonic shot-elapsed ms across all stages
+            // (pausing only during "retracting"), never reset per stage.
+            let profileTimeMs: Int
+            if stageStatus.lowercased() == "retracting" {
+                profileTimeMs = lastNonRetractingMs
+            } else {
+                profileTimeMs = elapsedMs
+                lastNonRetractingMs = elapsedMs
             }
             
             let setpoints = MeticulousSetpointData(
@@ -139,12 +152,14 @@ extension ShotRecord {
                 pressure: sample.pressure
             )
             
-            return MeticulousDataPoint(
-                time: elapsedMs,
-                profileTime: profileTimeMs,
-                status: stageStatus,
-                shot: telemetry,
-                sensors: sensors
+            telemetryPoints.append(
+                MeticulousDataPoint(
+                    time: elapsedMs,
+                    profileTime: profileTimeMs,
+                    status: stageStatus,
+                    shot: telemetry,
+                    sensors: sensors
+                )
             )
         }
 

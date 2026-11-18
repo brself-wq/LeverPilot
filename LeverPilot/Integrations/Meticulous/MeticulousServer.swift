@@ -187,7 +187,7 @@ public actor MeticulousServer {
         accumulateRequestData(connection: connection, endpoint: endpoint, buffer: Data())
     }
 
-    private func accumulateRequestData(connection: NWConnection, endpoint: String, buffer: Data) {
+    private nonisolated func accumulateRequestData(connection: NWConnection, endpoint: String, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] newData, _, isComplete, error in
             Task { [weak self] in
                 guard let self = self else { return }
@@ -240,7 +240,7 @@ public actor MeticulousServer {
         }
     }
 
-    private func parseContentLength(from headers: String) -> Int {
+    private nonisolated func parseContentLength(from headers: String) -> Int {
         for line in headers.components(separatedBy: "\r\n") {
             let lower = line.lowercased()
             if lower.hasPrefix("content-length:") {
@@ -452,7 +452,7 @@ public actor MeticulousServer {
             // Canonical Python SearchParams default is dump_data = True
             var dumpDataParam: Bool = true
             var maxResultsParam: Int? = nil
-            var requestedIDs: [String]? = nil
+            var requestedIDs: [MeticulousQueryID]? = nil
             var startDateParam: String? = nil
             var endDateParam: String? = nil
             var textQueryParam: String? = nil
@@ -467,12 +467,15 @@ public actor MeticulousServer {
             }
             let urlIds = queryItems?.filter { $0.name == "ids[]" || $0.name == "ids" }.compactMap { $0.value }
             if let urlIds = urlIds, !urlIds.isEmpty {
-                requestedIDs = urlIds
+                requestedIDs = urlIds.map { raw in
+                    if let intId = Int(raw) { return .int(intId) }
+                    return .string(raw)
+                }
             }
             
             // Body parameters parse (POST)
             if method == "POST", let bodyData = extractHttpBody(from: request), !bodyData.isEmpty {
-                if let rawIds = try? JSONDecoder().decode([String].self, from: bodyData) {
+                if let rawIds = try? JSONDecoder().decode([MeticulousQueryID].self, from: bodyData) {
                     requestedIDs = rawIds
                 } else if let params = try? JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: bodyData) {
                     if let d = params.dumpData { dumpDataParam = d }
@@ -482,16 +485,36 @@ public actor MeticulousServer {
                     if let e = params.endDate { endDateParam = e }
                     if let q = params.query { textQueryParam = q }
                     if let st = params.sort { sortParam = st }
+                } else {
+                    let isValidJson = (try? JSONSerialization.jsonObject(with: bodyData)) != nil
+                    let statusCode = isValidJson ? 422 : 400
+                    let errorMsg = isValidJson ? "Validation error" : "Invalid JSON"
+                    return httpResponse(statusCode: statusCode, json: "{\"error\":\"\(errorMsg)\"}")
                 }
             }
-            
+
+            let stableKeyById: [String: Int] = Dictionary(
+                allShots.enumerated().map { ($0.element.id, $0.offset + 1) },
+                uniquingKeysWith: { first, _ in first }
+            )
             var candidates = allShots
             
             if let ids = requestedIDs, !ids.isEmpty {
-                let lowerSet = Set(ids.map { $0.lowercased() })
+                let intSet = Set(ids.compactMap { id -> Int? in
+                    if case .int(let k) = id { return k }
+                    return nil
+                })
+                let strSet = Set(ids.compactMap { id -> String? in
+                    if case .string(let s) = id { return s.lowercased() }
+                    return nil
+                })
                 candidates = candidates.filter { record in
+                    let stableKey = stableKeyById[record.id] ?? 0
+                    if intSet.contains(stableKey) || intSet.contains(Int(record.id) ?? Int.min) {
+                        return true
+                    }
                     let lowerID = record.id.lowercased()
-                    return lowerSet.contains(lowerID) || lowerSet.contains(String(lowerID.prefix(8)))
+                    return strSet.contains(lowerID) || strSet.contains(String(lowerID.prefix(8)))
                 }
             }
             if let startStr = startDateParam, let startDate = parseDateFilter(startStr) {
@@ -512,12 +535,16 @@ public actor MeticulousServer {
                 candidates.sort { $0.timestamp > $1.timestamp }
             }
             
-            let ceiling = maxResultsParam ?? 20
-            let finalSlice = candidates.prefix(ceiling)
+            let finalSlice: ArraySlice<ShotRecord>
+            if let maxResults = maxResultsParam {
+                finalSlice = maxResults <= 0 ? candidates[...] : candidates.prefix(maxResults)
+            } else {
+                finalSlice = candidates.prefix(20)
+            }
             
             if dumpDataParam {
                 let detailed = finalSlice.map { record in
-                    let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
+                    let stableKey = stableKeyById[record.id] ?? 1
                     return record.toMeticulousHistoryEntry(dbKey: stableKey, catalog: catalog)
                 }
                 let response = MeticulousHistoryResponse(history: detailed)
@@ -526,8 +553,8 @@ public actor MeticulousServer {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             } else {
-                let summaries = finalSlice.enumerated().map { idx, record in
-                    let stableKey = (allShots.firstIndex(where: { $0.id == record.id }) ?? 0) + 1
+                let summaries = finalSlice.map { record in
+                    let stableKey = stableKeyById[record.id] ?? 1
                     return record.toMeticulousListingEntry(dbKey: stableKey, catalog: catalog)
                 }
                 let response = MeticulousHistoryListingResponse(history: summaries)
@@ -755,6 +782,16 @@ public actor MeticulousServer {
 
     // MARK: - HTTP Encoders
 
+    private func statusReason(for statusCode: Int) -> String {
+        switch statusCode {
+        case 200: return "OK"
+        case 400: return "Bad Request"
+        case 404: return "Not Found"
+        case 422: return "Unprocessable Entity"
+        default: return "OK"
+        }
+    }
+
     private func corsPreflightResponse() -> Data {
         let headers = [
             "HTTP/1.1 204 No Content",
@@ -769,7 +806,7 @@ public actor MeticulousServer {
 
     private func httpResponse(statusCode: Int, json: String) -> Data {
         let headers = [
-            "HTTP/1.1 \(statusCode) OK",
+            "HTTP/1.1 \(statusCode) \(statusReason(for: statusCode))",
             "Content-Type: application/json",
             "Access-Control-Allow-Origin: *",
             "Access-Control-Allow-Methods: GET, POST, OPTIONS, DELETE",
@@ -783,7 +820,7 @@ public actor MeticulousServer {
     
     private func httpResponse(statusCode: Int, text: String) -> Data {
         let headers = [
-            "HTTP/1.1 \(statusCode) OK",
+            "HTTP/1.1 \(statusCode) \(statusReason(for: statusCode))",
             "Content-Type: text/plain; charset=UTF-8",
             "Access-Control-Allow-Origin: *",
             "Access-Control-Allow-Methods: GET, POST, OPTIONS, DELETE",
