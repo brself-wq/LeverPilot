@@ -49,7 +49,7 @@ public nonisolated struct MeticulousDeviceInfo: Codable, Sendable {
     public let upgradeFirstBoot: Bool
     public let versionHistory: [String]
     public let repositoryInfo: [String: MeticulousRepoInfo]
-    
+
     public let state: String
     public let status: String
 
@@ -249,7 +249,7 @@ public nonisolated struct MeticulousDefaultProfilesResponse: Codable, Sendable {
     }
 }
 
-// MARK: - History Query Parameters Contract (Matching SearchParams in shot_database.py)
+// MARK: - History Query Parameters Contract (Matching SearchParams in crates/history/src/search.rs)
 
 public nonisolated enum MeticulousQueryID: Codable, Sendable, Equatable, Hashable, ExpressibleByStringLiteral, ExpressibleByIntegerLiteral {
     case int(Int)
@@ -294,8 +294,8 @@ public nonisolated enum MeticulousQueryID: Codable, Sendable, Equatable, Hashabl
 public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
     public let query: String?
     public let ids: [MeticulousQueryID]?
-    public let startDate: String?
-    public let endDate: String?
+    public let startDate: Double?
+    public let endDate: Double?
     public let orderBy: [String]?
     public let sort: String?
     public let maxResults: Int?
@@ -304,8 +304,8 @@ public nonisolated struct MeticulousHistoryQueryParams: Codable, Sendable {
     public init(
         query: String? = nil,
         ids: [MeticulousQueryID]? = nil,
-        startDate: String? = nil,
-        endDate: String? = nil,
+        startDate: Double? = nil,
+        endDate: Double? = nil,
         orderBy: [String]? = nil,
         sort: String? = nil,
         maxResults: Int? = nil,
@@ -353,7 +353,7 @@ public nonisolated struct MeticulousHistoryListingResponse: Codable, Sendable {
     }
 }
 
-// MARK: - History Entries (Matching HistoryBaseEntry in src/types.ts & shot_database.py)
+// MARK: - History Entries
 
 public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, Sendable {
     public let id: String
@@ -368,7 +368,7 @@ public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, 
     public let status: String
     public let pushToBrewTime: Int
     public let profile: Profile
-    public let data: [MeticulousDataPoint]? // strictly null in listing
+    public let data: [MeticulousDataPoint]? // explicitly encoded as JSON null
 
     public init(
         id: String,
@@ -396,6 +396,23 @@ public nonisolated struct MeticulousHistoryListingEntry: Codable, Identifiable, 
         self.pushToBrewTime = pushToBrewTime
         self.profile = profile
         self.data = nil
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(dbKey, forKey: .dbKey)
+        try container.encode(time, forKey: .time)
+        try container.encodeIfPresent(file, forKey: .file)
+        try container.encode(name, forKey: .name)
+        try container.encode(duration, forKey: .duration)
+        try container.encode(weight, forKey: .weight)
+        try container.encode(finalWeight, forKey: .finalWeight)
+        try container.encode(temperature, forKey: .temperature)
+        try container.encode(status, forKey: .status)
+        try container.encode(pushToBrewTime, forKey: .pushToBrewTime)
+        try container.encode(profile, forKey: .profile)
+        try container.encodeNil(forKey: .data)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -476,7 +493,7 @@ public nonisolated struct MeticulousHistoryEntry: Codable, Identifiable, Sendabl
     }
 }
 
-// MARK: - Telemetry Data Points & Synthetic Sensors (Matching shot_manager.py formated_data)
+// MARK: - Telemetry Data Points & Sensors (Matching history.rs / emulator.rs 25 long keys)
 
 public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
     public let external1: Double
@@ -486,18 +503,24 @@ public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
     public let barMidDown: Double
     public let barDown: Double
     public let tube: Double
-    public let valve: Double
+    public let motorTemp: Double
+    public let lamTemp: Double
     public let motorPosition: Double
     public let motorSpeed: Double
     public let motorPower: Double
     public let motorCurrent: Double
     public let bandheaterPower: Double
-    public let preassureSensor: Double
+    public let bandheaterCurrent: Double
+    public let pressureSensor: Double
     public let adc0: Double
     public let adc1: Double
     public let adc2: Double
     public let adc3: Double
     public let waterStatus: Bool
+    public let motorThermistor: Double
+    public let weightPrediction: Double
+    public let kalmanWeight: Double
+    public let predictedKalmanWeight: Double
 
     public init(temperature: Double, pressure: Double) {
         self.external1 = temperature.sanitizedTelemetry
@@ -507,18 +530,24 @@ public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
         self.barMidDown = temperature.sanitizedTelemetry
         self.barDown = temperature.sanitizedTelemetry
         self.tube = temperature.sanitizedTelemetry
-        self.valve = temperature.sanitizedTelemetry
+        self.motorTemp = 30.0
+        self.lamTemp = 33.0
         self.motorPosition = 100.0
         self.motorSpeed = 0.0
         self.motorPower = 0.0
         self.motorCurrent = 0.0
         self.bandheaterPower = 0.0
-        self.preassureSensor = pressure.sanitizedTelemetry
+        self.bandheaterCurrent = 0.0
+        self.pressureSensor = pressure.sanitizedTelemetry
         self.adc0 = 0.0
         self.adc1 = 0.0
         self.adc2 = 0.0
         self.adc3 = 0.0
         self.waterStatus = true
+        self.motorThermistor = 0.0
+        self.weightPrediction = 0.0
+        self.kalmanWeight = 0.0
+        self.predictedKalmanWeight = 0.0
     }
 
     enum CodingKeys: String, CodingKey {
@@ -528,30 +557,56 @@ public nonisolated struct MeticulousDataPointSensors: Codable, Sendable {
         case barMidUp = "bar_mid_up"
         case barMidDown = "bar_mid_down"
         case barDown = "bar_down"
-        case tube, valve
+        case tube
+        case motorTemp = "motor_temp"
+        case lamTemp = "lam_temp"
         case motorPosition = "motor_position"
         case motorSpeed = "motor_speed"
         case motorPower = "motor_power"
         case motorCurrent = "motor_current"
         case bandheaterPower = "bandheater_power"
-        case preassureSensor = "preassure_sensor"
+        case bandheaterCurrent = "bandheater_current"
+        case pressureSensor = "pressure_sensor"
         case adc0 = "adc_0"
         case adc1 = "adc_1"
         case adc2 = "adc_2"
         case adc3 = "adc_3"
         case waterStatus = "water_status"
+        case motorThermistor = "motor_thermistor"
+        case weightPrediction = "weight_prediction"
+        case kalmanWeight = "kalman_weight"
+        case predictedKalmanWeight = "predicted_kalman_weight"
     }
 }
 
-public nonisolated struct MeticulousSetpointData: Codable, Sendable {
-    public let temperature: Double?
-    public let flow: Double?
+public nonisolated struct MeticulousSetpointData: Codable, Sendable, Equatable {
+    public let active: String?
     public let pressure: Double?
+    public let flow: Double?
+    public let temperature: Double?
 
-    public init(temperature: Double? = 93.0, flow: Double? = 0.0, pressure: Double? = 0.0) {
-        self.temperature = temperature?.sanitizedTelemetry
-        self.flow = flow?.sanitizedTelemetry
+    public init(
+        active: String? = nil,
+        pressure: Double? = nil,
+        flow: Double? = nil,
+        temperature: Double? = nil
+    ) {
+        self.active = active
         self.pressure = pressure?.sanitizedTelemetry
+        self.flow = flow?.sanitizedTelemetry
+        self.temperature = temperature?.sanitizedTelemetry
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(active, forKey: .active) // encodes null when nil
+        try container.encodeIfPresent(pressure, forKey: .pressure)
+        try container.encodeIfPresent(flow, forKey: .flow)
+        try container.encodeIfPresent(temperature, forKey: .temperature)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case active, pressure, flow, temperature
     }
 }
 
@@ -619,7 +674,7 @@ public nonisolated struct MeticulousDataPoint: Codable, Sendable {
     }
 }
 
-// MARK: - Socket.IO Status & Sensor Messages (Matching socketio_payloads.json)
+// MARK: - Socket.IO Status & Sensor Messages (Matching bindings/socketio.d.ts)
 
 public nonisolated struct MeticulousSensorData: Codable, Sendable {
     public let p: Double
@@ -634,6 +689,92 @@ public nonisolated struct MeticulousSensorData: Codable, Sendable {
         self.w = w.sanitizedTelemetry
         self.t = t.sanitizedTelemetry
         self.g = g.sanitizedTelemetry
+    }
+}
+
+/// Socket.IO `sensors` event (`SensorsPayload` in `bindings/socketio.d.ts`).
+public nonisolated struct MeticulousSensorsBroadcast: Codable, Sendable {
+    public let tExt1: Double
+    public let tExt2: Double
+    public let tBarUp: Double
+    public let tBarMu: Double
+    public let tBarMd: Double
+    public let tBarDown: Double
+    public let tTube: Double
+    public let tMotorTemp: Double
+    public let lamTemp: Double
+    public let p: Double
+    public let a0: Double
+    public let a1: Double
+    public let a2: Double
+    public let a3: Double
+    public let mPos: Double
+    public let mSpd: Double
+    public let mPwr: Double
+    public let mCur: Double
+    public let bhPwr: Double
+    public let bhCur: Double
+    public let wStat: Bool
+    public let motorTemp: Double
+    public let weightPred: Double
+    public let weightKalman: Double
+    public let weightPredKalman: Double
+
+    public init(temperature: Double = 93.0, pressure: Double = 0.0) {
+        let t = temperature.sanitizedTelemetry
+        self.tExt1 = t
+        self.tExt2 = t
+        self.tBarUp = t
+        self.tBarMu = t
+        self.tBarMd = t
+        self.tBarDown = t
+        self.tTube = t
+        self.tMotorTemp = 30.0
+        self.lamTemp = 33.0
+        self.p = pressure.sanitizedTelemetry
+        self.a0 = 0.0
+        self.a1 = 0.0
+        self.a2 = 0.0
+        self.a3 = 0.0
+        self.mPos = 100.0
+        self.mSpd = 0.0
+        self.mPwr = 0.0
+        self.mCur = 0.0
+        self.bhPwr = 0.0
+        self.bhCur = 0.0
+        self.wStat = true
+        self.motorTemp = 30.0
+        self.weightPred = 0.0
+        self.weightKalman = 0.0
+        self.weightPredKalman = 0.0
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case tExt1 = "t_ext_1"
+        case tExt2 = "t_ext_2"
+        case tBarUp = "t_bar_up"
+        case tBarMu = "t_bar_mu"
+        case tBarMd = "t_bar_md"
+        case tBarDown = "t_bar_down"
+        case tTube = "t_tube"
+        case tMotorTemp = "t_motor_temp"
+        case lamTemp = "lam_temp"
+        case p
+        case a0 = "a_0"
+        case a1 = "a_1"
+        case a2 = "a_2"
+        case a3 = "a_3"
+        case mPos = "m_pos"
+        case mSpd = "m_spd"
+        case mPwr = "m_pwr"
+        case mCur = "m_cur"
+        case bhPwr = "bh_pwr"
+        case bhCur = "bh_cur"
+        case wStat = "w_stat"
+        case motorTemp = "motor_temp"
+        case weightPred = "weight_pred"
+        case weightKalman = "weight_kalman"
+        case weightPredKalman = "weight_pred_kalman"
     }
 }
 

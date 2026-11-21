@@ -59,7 +59,7 @@ extension ShotRecord {
         return 0.0
     }
 
-    /// Maps a `ShotRecord` into a lightweight listing entry (data: nil) for `GET /api/v1/history?dump_data=false`.
+    /// Maps a `ShotRecord` into a lightweight listing entry (data: null) for `GET /api/v1/history?dump_data=false`.
     public nonisolated func toMeticulousListingEntry(
         dbKey: Int = 1,
         catalog: [Profile] = []
@@ -89,7 +89,7 @@ extension ShotRecord {
         let resolvedProfile = resolvedMeticulousProfile(from: catalog)
         let stages = resolvedProfile.stages
         let profileVariables = resolvedProfile.variables
-        
+
         // Track the timestamp where each stage index first appears for stage-relative knot interpolation
         var stageStartTimes: [Int: Double] = [:]
         for sample in samples {
@@ -106,20 +106,20 @@ extension ShotRecord {
             let elapsedMs = Int((sample.timestamp * 1000.0).rounded())
             let stageStart = stageStartTimes[sample.stageIndex] ?? sample.timestamp
             let stageRelativeSec = max(0.0, sample.timestamp - stageStart)
-            
+
             let stageStatus: String
-            let targetSetpoints: (pressure: Double, flow: Double)
-            
+            let setpoints: MeticulousSetpointData
+
             if stages.indices.contains(sample.stageIndex) {
                 let stage = stages[sample.stageIndex]
                 stageStatus = stage.name
-                targetSetpoints = resolveSetpoint(for: stage, at: stageRelativeSec, variables: profileVariables)
+                setpoints = resolveSetpoint(for: stage, at: stageRelativeSec, variables: profileVariables)
             } else if let firstStage = stages.first {
                 stageStatus = firstStage.name
-                targetSetpoints = resolveSetpoint(for: firstStage, at: stageRelativeSec, variables: profileVariables)
+                setpoints = resolveSetpoint(for: firstStage, at: stageRelativeSec, variables: profileVariables)
             } else {
                 stageStatus = "extracting"
-                targetSetpoints = (0.0, 0.0)
+                setpoints = MeticulousSetpointData()
             }
 
             // INV-01: profile_time is monotonic shot-elapsed ms across all stages
@@ -131,13 +131,7 @@ extension ShotRecord {
                 profileTimeMs = elapsedMs
                 lastNonRetractingMs = elapsedMs
             }
-            
-            let setpoints = MeticulousSetpointData(
-                temperature: brewTemperature,
-                flow: targetSetpoints.flow,
-                pressure: targetSetpoints.pressure
-            )
-            
+
             let telemetry = MeticulousShotTelemetry(
                 pressure: sample.pressure,
                 flow: sample.flow,
@@ -146,12 +140,12 @@ extension ShotRecord {
                 gravimetricFlow: sample.flow,
                 setpoints: setpoints
             )
-            
+
             let sensors = MeticulousDataPointSensors(
                 temperature: brewTemperature,
                 pressure: sample.pressure
             )
-            
+
             telemetryPoints.append(
                 MeticulousDataPoint(
                     time: elapsedMs,
@@ -179,46 +173,45 @@ extension ShotRecord {
         )
     }
 
-    /// Resolves target knot setpoints from a stage's dynamics curve.
+    /// Resolves active controller setpoint from a stage's dynamics curve (`StatusSetpoints` contract).
     private nonisolated func resolveSetpoint(
         for stage: Stage,
         at stageRelativeTime: Double,
         variables: [Variable]
-    ) -> (pressure: Double, flow: Double) {
+    ) -> MeticulousSetpointData {
         let points = stage.dynamics.points
-        guard !points.isEmpty else { return (0.0, 0.0) }
-        
+        guard !points.isEmpty else { return MeticulousSetpointData() }
+
         let numericPoints: [(x: Double, y: Double)] = points.map { pt in
             (x: resolveNumericValue(pt.x, variables: variables),
              y: resolveNumericValue(pt.y, variables: variables))
         }
-        
-        // Single knot or time prior to first knot
+
+        let val: Double
         if numericPoints.count == 1 || stageRelativeTime <= numericPoints[0].x {
-            let val = numericPoints[0].y
-            return stage.type == .pressure ? (val, 0.0) : (0.0, val)
-        }
-        
-        // Time past the final knot (flatline clamp)
-        if let last = numericPoints.last, stageRelativeTime >= last.x {
-            let val = last.y
-            return stage.type == .pressure ? (val, 0.0) : (0.0, val)
-        }
-        
-        // Linear interpolation between knots
-        for i in 0..<(numericPoints.count - 1) {
-            let p0 = numericPoints[i]
-            let p1 = numericPoints[i + 1]
-            if stageRelativeTime >= p0.x && stageRelativeTime <= p1.x {
-                let span = p1.x - p0.x
-                let frac = span > 0 ? (stageRelativeTime - p0.x) / span : 0.0
-                let val = p0.y + frac * (p1.y - p0.y)
-                return stage.type == .pressure ? (val, 0.0) : (0.0, val)
+            val = numericPoints[0].y
+        } else if let last = numericPoints.last, stageRelativeTime >= last.x {
+            val = last.y
+        } else {
+            var interpolated = numericPoints[0].y
+            for i in 0..<(numericPoints.count - 1) {
+                let p0 = numericPoints[i]
+                let p1 = numericPoints[i + 1]
+                if stageRelativeTime >= p0.x && stageRelativeTime <= p1.x {
+                    let span = p1.x - p0.x
+                    let frac = span > 0 ? (stageRelativeTime - p0.x) / span : 0.0
+                    interpolated = p0.y + frac * (p1.y - p0.y)
+                    break
+                }
             }
+            val = interpolated
         }
-        
-        let fallback = numericPoints[0].y
-        return stage.type == .pressure ? (fallback, 0.0) : (0.0, fallback)
+
+        if stage.type == .pressure {
+            return MeticulousSetpointData(active: "pressure", pressure: val)
+        } else {
+            return MeticulousSetpointData(active: "flow", flow: val)
+        }
     }
 
     /// Resolves a VariableOrValue into a concrete Double.

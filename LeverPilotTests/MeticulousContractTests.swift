@@ -10,7 +10,7 @@ import MeticulousProfile
 final class MeticulousContractTests: XCTestCase {
 
     // MARK: - 1. Numeric Sanitization Safety
-    
+
     func test_sanitizedTelemetry_clampsNonFiniteNumbersToZero() {
         XCTAssertEqual(Double.nan.sanitizedTelemetry, 0.0)
         XCTAssertEqual(Double.infinity.sanitizedTelemetry, 0.0)
@@ -20,6 +20,7 @@ final class MeticulousContractTests: XCTestCase {
     func test_sanitizedTelemetry_roundsToTenthsPrecision() {
         XCTAssertEqual(9.2458.sanitizedTelemetry, 9.2)
         XCTAssertEqual(2.189.sanitizedTelemetry, 2.2)
+        XCTAssertEqual((-0.93).sanitizedTelemetry, -0.9)
     }
 
     func test_sanitizedTelemetry_normalizesNegativeZeroToPositiveZero() throws {
@@ -39,20 +40,19 @@ final class MeticulousContractTests: XCTestCase {
     }
 
     // MARK: - 2. Listing vs History Payload Invariants
-    
-    func test_toMeticulousListingEntry_strictlyOmitsDataPayload() throws {
+
+    func test_toMeticulousListingEntry_explicitlyEncodesNullData() throws {
         let record = makeFixtureShotRecord()
         let listing = record.toMeticulousListingEntry(dbKey: 1)
-        
-        XCTAssertNil(listing.data, "Listing entries MUST have data: nil to protect client memory")
-        
+
+        XCTAssertNil(listing.data, "Listing entries MUST have data: nil in Swift")
+
         let encoded = try JSONEncoder().encode(listing)
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
-        
-        // In JSON, 'data' must either be null or omitted entirely
-        if let dataValue = json["data"] {
-            XCTAssertTrue(dataValue is NSNull, "Expected 'data' to be null in JSON, got \(dataValue)")
-        }
+
+        // Contract v0.4: 'data' key must be explicitly serialized as JSON null
+        XCTAssertTrue(json.keys.contains("data"), "Listing entry must serialize 'data' key explicitly")
+        XCTAssertTrue(json["data"] is NSNull, "Expected 'data' to be JSON null, got \(String(describing: json["data"]))")
     }
 
     func test_toMeticulousHistoryEntry_populatesTelemetryWithMatchingStages() {
@@ -68,7 +68,7 @@ final class MeticulousContractTests: XCTestCase {
                 Stage(name: "Extraction", key: "s2", type: .pressure, dynamics: Dynamics(points: [], over: .time))
             ]
         )
-        
+
         let record = ShotRecord(
             id: "shot-multi-stage",
             profileId: "prof-lever",
@@ -81,18 +81,16 @@ final class MeticulousContractTests: XCTestCase {
                 ShotSample(timestamp: 8.0, pressure: 8.5, flow: 2.2, weight: 12.0, stageIndex: 1)
             ]
         )
-        
+
         let entry = record.toMeticulousHistoryEntry(dbKey: 1, catalog: [profile])
         let dataPoints = entry.data
         XCTAssertNotNil(dataPoints)
         XCTAssertEqual(dataPoints?.count, 2)
-        
-        // Stage index 0 must map to profile stage name "Pre-infusion"
+
         XCTAssertEqual(dataPoints?[0].status, "Pre-infusion")
         XCTAssertEqual(dataPoints?[0].time, 0)
         XCTAssertEqual(dataPoints?[0].profileTime, 0)
-        
-        // Stage index 1 must map to profile stage name "Extraction"
+
         XCTAssertEqual(dataPoints?[1].status, "Extraction")
         XCTAssertEqual(dataPoints?[1].time, 8000)
         XCTAssertEqual(dataPoints?[1].profileTime, 8000, "INV-01: profile_time must be monotonic shot-elapsed ms, not reset per stage")
@@ -130,51 +128,56 @@ final class MeticulousContractTests: XCTestCase {
         )
         let points = try XCTUnwrap(record.toMeticulousHistoryEntry(dbKey: 1, catalog: [profile]).data)
         XCTAssertEqual(points.map(\.profileTime), [0, 10000, 10100, 27700, 27800, 33400])
+        XCTAssertEqual(points[0].shot.setpoints.active, "pressure")
+        XCTAssertEqual(points[2].shot.setpoints.active, "flow")
     }
 
-    // MARK: - 3. Query Parameter Decoding (Failing Tests: Red)
+    func test_setpointData_encodesStatusSetpointsContract() throws {
+        let idleData = try JSONEncoder().encode(MeticulousSetpointData())
+        let idleDict = try XCTUnwrap(JSONSerialization.jsonObject(with: idleData) as? [String: Any])
+        XCTAssertTrue(idleDict["active"] is NSNull)
+        XCTAssertNil(idleDict["pressure"])
+        XCTAssertNil(idleDict["flow"])
 
-    func test_historyQueryParams_decodesStandardJsonObject() throws {
+        let flowData = try JSONEncoder().encode(MeticulousSetpointData(active: "flow", flow: 2.0))
+        let flowDict = try XCTUnwrap(JSONSerialization.jsonObject(with: flowData) as? [String: Any])
+        XCTAssertEqual(flowDict["active"] as? String, "flow")
+        XCTAssertEqual(flowDict["flow"] as? Double, 2.0)
+        XCTAssertNil(flowDict["pressure"])
+    }
+
+    // MARK: - 3. Query Parameter Decoding (Contract v0.4)
+
+    func test_historyQueryParams_decodesStandardJsonObjectAndMixedIDs() throws {
         let json = """
         {
+            "ids": [1, "shot-uuid-2"],
+            "start_date": 1700000000.5,
             "dump_data": false,
             "max_results": 20,
             "sort": "desc"
         }
         """.data(using: .utf8)!
-        
+
         let params = try JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: json)
+        XCTAssertEqual(params.ids, [.int(1), .string("shot-uuid-2")])
+        XCTAssertEqual(params.startDate, 1700000000.5)
         XCTAssertEqual(params.dumpData, false)
         XCTAssertEqual(params.maxResults, 20)
         XCTAssertEqual(params.sort, "desc")
     }
 
-    /// FAILS against current codebase: Metic companion sends a raw JSON array of string IDs: ["id-1", "id-2"]
-    func test_historyQueryParams_decodesRawStringArrayOfIDs() throws {
-        let json = """
-        ["shot-uuid-1", "shot-uuid-2"]
-        """.data(using: .utf8)!
-        
-        // We will implement flexible decoding on MeticulousHistoryQueryParams
-        let params = try decodeFlexibleHistoryQueryParams(from: json)
-        XCTAssertEqual(params.ids, ["shot-uuid-1", "shot-uuid-2"])
+    func test_historyQueryParams_rejectsEmptyStringDatesAndTopLevelArray() {
+        // MeticAI sends start_date: "" / end_date: "" — must fail Double? decoding so server returns 422
+        let meticPayload = Data(#"{"start_date":"","end_date":"","dump_data":false}"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: meticPayload))
+
+        // Canonical backend rejects top-level JSON arrays with 422
+        let rawArrayPayload = Data(#"["shot-uuid-1","shot-uuid-2"]"#.utf8)
+        XCTAssertThrowsError(try JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: rawArrayPayload))
     }
 
     // MARK: - Test Helpers
-    
-    private func decodeFlexibleHistoryQueryParams(from data: Data) throws -> MeticulousHistoryQueryParams {
-        // Direct attempt
-        if let direct = try? JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: data) {
-            return direct
-        }
-        // Array of IDs fallback
-        if let idsArray = try? JSONDecoder().decode([String].self, from: data) {
-            return MeticulousHistoryQueryParams(ids: idsArray)
-        }
-        throw DecodingError.dataCorrupted(
-            DecodingError.Context(codingPath: [], debugDescription: "Unrecognized HistoryQueryParams payload")
-        )
-    }
 
     private func makeFixtureShotRecord() -> ShotRecord {
         ShotRecord(

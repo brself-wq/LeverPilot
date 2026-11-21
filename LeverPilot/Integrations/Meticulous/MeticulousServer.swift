@@ -27,6 +27,12 @@ public actor MeticulousServer {
     private var profileProvider: ProfileProvider?
     private var shotProvider: ShotProvider?
 
+    private static let allowedActions: [String] = [
+        "reset", "abort", "start", "stop", "tare",
+        "scale_master_calibration", "preheat", "continue",
+        "finish", "home", "purge"
+    ]
+
     private init() {}
 
     // MARK: - Configuration & Lifecycle
@@ -42,7 +48,7 @@ public actor MeticulousServer {
         self.profileProvider = profileProvider
         self.shotProvider = shotProvider
         let targetPort = UInt16(clamping: port)
-        
+
         guard isEnabled else {
             self.isStarting = false
             if isRunning || listener != nil {
@@ -79,7 +85,7 @@ public actor MeticulousServer {
             params.allowLocalEndpointReuse = true
 
             let newListener = try NWListener(using: params, on: nwPort)
-            
+
             newListener.stateUpdateHandler = { [weak self] state in
                 Task { [weak self] in
                     await self?.handleStateUpdate(state, port: port)
@@ -94,7 +100,7 @@ public actor MeticulousServer {
 
             newListener.start(queue: .global(qos: .userInteractive))
             self.listener = newListener
-            
+
             Task { @MainActor in
                 MeticulousTransponder.shared.setStandby()
             }
@@ -213,7 +219,7 @@ public actor MeticulousServer {
                 if let delimiterRange = requestString.range(of: "\r\n\r\n") {
                     let headerString = String(requestString[..<delimiterRange.lowerBound])
                     let expectedBodyLength = self.parseContentLength(from: headerString)
-                    
+
                     let bodyStartIndex = delimiterRange.upperBound
                     let receivedBodyLength = requestString[bodyStartIndex...].utf8.count
 
@@ -256,7 +262,7 @@ public actor MeticulousServer {
 
     private func processIncomingRequest(connection: NWConnection, endpoint: String, requestString: String) async {
         let responseData = await route(request: requestString, endpoint: endpoint)
-        
+
         connection.send(
             content: responseData,
             contentContext: .finalMessage,
@@ -287,7 +293,7 @@ public actor MeticulousServer {
 
         let method = parts[0]
         let rawPath = parts[1]
-        
+
         let urlComponents = URLComponents(string: "http://localhost" + rawPath)
         let path = urlComponents?.path ?? rawPath
 
@@ -305,8 +311,8 @@ public actor MeticulousServer {
         if method == "OPTIONS" {
             return corsPreflightResponse()
         }
-        
-        // 2. Engine.IO / Socket.IO Handshake & Heartbeat
+
+        // 2. Engine.IO / Socket.IO Handshake & Heartbeat (Polling-Only Boundary)
         if path.hasPrefix("/socket.io/") {
             if method == "POST" {
                 let body = extractHttpBody(from: request).flatMap { String(data: $0, encoding: .utf8) }
@@ -321,7 +327,7 @@ public actor MeticulousServer {
                 self.hasAckedSocketIONamespace = false
                 self.socketIOPollCount = 0
                 MeticulousTraceLogger.log("[HTTP \(endpoint)] <<< 200 Open Packet (sid=\(activeSessionId))")
-                let openPacket = "0{\"sid\":\"\(activeSessionId)\",\"upgrades\":[],\"pingInterval\":25000,\"pingTimeout\":20000,\"maxPayload\":1000000}"
+                let openPacket = "0{\"sid\":\"\(activeSessionId)\",\"upgrades\":[],\"pingInterval\":10000,\"pingTimeout\":60000,\"maxPayload\":100000}"
                 return httpResponse(statusCode: 200, text: openPacket)
             }
 
@@ -350,7 +356,7 @@ public actor MeticulousServer {
                         return httpResponse(statusCode: 200, text: "42[\"status\",\(json)]")
                     }
                 } else {
-                    let sensors = MeticulousSensorData()
+                    let sensors = MeticulousSensorsBroadcast()
                     if let data = try? JSONEncoder().encode(sensors),
                        let json = String(data: data, encoding: .utf8) {
                         return httpResponse(statusCode: 200, text: "42[\"sensors\",\(json)]")
@@ -360,31 +366,50 @@ public actor MeticulousServer {
             }
         }
 
-        // 3. Machine State & Device Info
-        if path.hasPrefix("/api/v1/machine") {
+        // 3. Machine State & Device Info (exact path before subpaths)
+        if path == "/api/v1/machine" || path == "/api/v1/machine/" {
             let info = MeticulousDeviceInfo()
             if let encoded = try? JSONEncoder().encode(info),
                let jsonString = String(data: encoded, encoding: .utf8) {
                 return httpResponse(statusCode: 200, json: jsonString)
             }
         }
+        if path == "/api/v1/machine/backlight" || path == "/api/v1/machine/time" {
+            return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
+        }
 
-        // 3b. Machine Settings Contract
-        if path.hasPrefix("/api/v1/settings") {
+        // 3b. Machine Settings Contract (exact vs. single-key lookup)
+        if path == "/api/v1/settings" || path == "/api/v1/settings/" {
             let settings = MeticulousSettings()
             if let encoded = try? JSONEncoder().encode(settings),
                let jsonString = String(data: encoded, encoding: .utf8) {
                 return httpResponse(statusCode: 200, json: jsonString)
             }
         }
-        
+        if path.hasPrefix("/api/v1/settings/") {
+            let key = String(path.dropFirst("/api/v1/settings/".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let settings = MeticulousSettings()
+            if let encoded = try? JSONEncoder().encode(settings),
+               let dict = (try? JSONSerialization.jsonObject(with: encoded)) as? [String: Any],
+               let value = dict[key],
+               let singleData = try? JSONSerialization.data(withJSONObject: [key: value]),
+               let singleJson = String(data: singleData, encoding: .utf8) {
+                return httpResponse(statusCode: 200, json: singleJson)
+            }
+            return encodeJsonError(statusCode: 404, payload: [
+                "status": "error",
+                "error": "setting not found",
+                "setting": key
+            ])
+        }
+
         // 4a. Live Current Extraction Introspection
-        if path.hasPrefix("/api/v1/history/current") {
+        if path == "/api/v1/history/current" {
             return httpResponse(statusCode: 200, json: "null")
         }
-        
+
         // 4b. Dynamic History Statistics
-        if path.hasPrefix("/api/v1/history/stats") {
+        if path == "/api/v1/history/stats" {
             let allShots = await resolveActiveShots()
             var countsByProfile: [String: Int] = [:]
             for s in allShots {
@@ -393,7 +418,7 @@ public actor MeticulousServer {
             let profileStats = countsByProfile.map { name, count in
                 MeticulousProfileStat(name: name, count: count, profileVersions: 1)
             }.sorted { $0.count > $1.count }
-            
+
             let stats = MeticulousHistoryStats(totalSavedShots: allShots.count, byProfile: profileStats)
             if let encoded = try? JSONEncoder().encode(stats),
                let jsonString = String(data: encoded, encoding: .utf8) {
@@ -401,9 +426,9 @@ public actor MeticulousServer {
             }
             return httpResponse(statusCode: 200, json: "{\"totalSavedShots\":0,\"byProfile\":[]}")
         }
-        
+
         // 4c. Historical Text Search Endpoint
-        if path.hasPrefix("/api/v1/history/search") {
+        if path == "/api/v1/history/search" {
             let searchFilter = urlComponents?.queryItems?.first(where: { $0.name == "query" })?.value?.lowercased() ?? ""
             let allShots = await resolveActiveShots()
             let catalog = await resolveActiveProfiles()
@@ -421,9 +446,9 @@ public actor MeticulousServer {
                 return httpResponse(statusCode: 200, json: jsonString)
             }
         }
-        
+
         // 4d. Last Completed Shot
-        if path.hasPrefix("/api/v1/history/last") {
+        if path == "/api/v1/history/last" {
             let allShots = await resolveActiveShots()
             let catalog = await resolveActiveProfiles()
             if let lastShot = allShots.first {
@@ -435,62 +460,167 @@ public actor MeticulousServer {
             }
             return httpResponse(statusCode: 200, json: "null")
         }
-        
-        // 4e. Shot Rating Safe No-Op Stubs
+
+        // 4e. Shot Rating Safe No-Op Stubs (valid quoted JSON)
         if path.hasPrefix("/api/v1/history/rating") {
-            let shotId = path.components(separatedBy: "/").last ?? "1"
-            let stubResponse = "{\"status\":\"ok\",\"shot_id\":\(shotId),\"rating\":null}"
-            return httpResponse(statusCode: 200, json: stubResponse)
+            let shotId = path.components(separatedBy: "/").last ?? ""
+            var payload: [String: Any] = ["shot_id": shotId, "rating": NSNull()]
+            if method == "POST" {
+                payload["status"] = "ok"
+            }
+            if let data = try? JSONSerialization.data(withJSONObject: payload),
+               let jsonString = String(data: data, encoding: .utf8) {
+                return httpResponse(statusCode: 200, json: jsonString)
+            }
+            return httpResponse(statusCode: 200, json: "{\"shot_id\":\"\",\"rating\":null}")
         }
-        
-        // 4f. Full History Query & Ingestion Engine (Canonical shot_database.py & history.py)
-        if path.hasPrefix("/api/v1/history") {
+
+        // 4f. Single Shot File Retrieval (MUST precede exact /api/v1/history)
+        if path == "/api/v1/history/files" {
+            return redirectResponse(location: "/api/v1/history/files/")
+        }
+        if path.hasPrefix("/api/v1/history/files/") {
+            let relPath = String(path.dropFirst("/api/v1/history/files/".count))
+            if relPath.contains("..") {
+                return encodeJsonError(statusCode: 403, payload: [
+                    "status": "error",
+                    "error": "forbidden"
+                ])
+            }
             let allShots = await resolveActiveShots()
             let catalog = await resolveActiveProfiles()
-            let queryItems = urlComponents?.queryItems
-            
-            // Canonical Python SearchParams default is dump_data = True
+            let fileNameOnly = (relPath as NSString).lastPathComponent
+            let matchedIndex = allShots.firstIndex { record in
+                let candidates = [
+                    "\(record.id).json",
+                    "\(record.id).shot.json",
+                    "\(record.id).shot.json.zst",
+                    record.id
+                ]
+                return candidates.contains {
+                    $0.caseInsensitiveCompare(relPath) == .orderedSame ||
+                    $0.caseInsensitiveCompare(fileNameOnly) == .orderedSame
+                }
+            }
+            if let idx = matchedIndex {
+                let entry = allShots[idx].toMeticulousHistoryEntry(dbKey: idx + 1, catalog: catalog)
+                if let encoded = try? JSONEncoder().encode(entry),
+                   let jsonString = String(data: encoded, encoding: .utf8) {
+                    return httpResponse(statusCode: 200, json: jsonString)
+                }
+            }
+            return encodeJsonError(statusCode: 404, payload: [
+                "status": "error",
+                "error": "history entry not found",
+                "path": relPath
+            ])
+        }
+
+        // 4g. Full History Query Engine (GET & POST /api/v1/history)
+        if path == "/api/v1/history" || path == "/api/v1/history/" {
+            let allShots = await resolveActiveShots()
+            let catalog = await resolveActiveProfiles()
+            let queryItems = urlComponents?.queryItems ?? []
+
             var dumpDataParam: Bool = true
             var maxResultsParam: Int? = nil
             var requestedIDs: [MeticulousQueryID]? = nil
-            var startDateParam: String? = nil
-            var endDateParam: String? = nil
+            var startDateParam: Double? = nil
+            var endDateParam: Double? = nil
             var textQueryParam: String? = nil
             var sortParam: String? = nil
-            
-            // Query parameters parse
-            if let dd = queryItems?.first(where: { $0.name == "dump_data" })?.value {
-                dumpDataParam = !(dd.lowercased() == "false" || dd == "0")
-            }
-            if let maxStr = queryItems?.first(where: { $0.name == "max_results" || $0.name == "limit" })?.value {
-                maxResultsParam = Int(maxStr)
-            }
-            let urlIds = queryItems?.filter { $0.name == "ids[]" || $0.name == "ids" }.compactMap { $0.value }
-            if let urlIds = urlIds, !urlIds.isEmpty {
-                requestedIDs = urlIds.map { raw in
-                    if let intId = Int(raw) { return .int(intId) }
-                    return .string(raw)
+
+            if method == "GET" {
+                if let dd = queryItems.first(where: { $0.name == "dump_data" })?.value {
+                    switch dd.lowercased() {
+                    case "true", "1": dumpDataParam = true
+                    case "false", "0": dumpDataParam = false
+                    default:
+                        return validationErrorResponse(loc: ["dump_data"], type: "bool_parsing", msg: "Input should be a valid boolean")
+                    }
                 }
-            }
-            
-            // Body parameters parse (POST)
-            if method == "POST", let bodyData = extractHttpBody(from: request), !bodyData.isEmpty {
-                if let rawIds = try? JSONDecoder().decode([MeticulousQueryID].self, from: bodyData) {
-                    requestedIDs = rawIds
-                } else if let params = try? JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: bodyData) {
-                    if let d = params.dumpData { dumpDataParam = d }
-                    if let m = params.maxResults { maxResultsParam = m }
-                    if let ids = params.ids { requestedIDs = ids }
-                    if let s = params.startDate { startDateParam = s }
-                    if let e = params.endDate { endDateParam = e }
-                    if let q = params.query { textQueryParam = q }
-                    if let st = params.sort { sortParam = st }
-                } else {
-                    let isValidJson = (try? JSONSerialization.jsonObject(with: bodyData)) != nil
-                    let statusCode = isValidJson ? 422 : 400
-                    let errorMsg = isValidJson ? "Validation error" : "Invalid JSON"
-                    return httpResponse(statusCode: statusCode, json: "{\"error\":\"\(errorMsg)\"}")
+                if let maxStr = queryItems.first(where: { $0.name == "max_results" || $0.name == "limit" })?.value {
+                    guard let parsed = Int(maxStr) else {
+                        return validationErrorResponse(loc: ["max_results"], type: "int_parsing", msg: "Input should be a valid integer")
+                    }
+                    maxResultsParam = parsed
                 }
+                if let sortVal = queryItems.first(where: { $0.name == "sort" })?.value {
+                    guard sortVal == "asc" || sortVal == "desc" else {
+                        return validationErrorResponse(loc: ["sort"], type: "enum", msg: "Input should be 'asc' or 'desc'")
+                    }
+                    sortParam = sortVal
+                }
+                let orderByVals = queryItems.filter { $0.name == "order_by" }.compactMap { $0.value }
+                for val in orderByVals where val != "date" && val != "profile" {
+                    return validationErrorResponse(loc: ["order_by"], type: "enum", msg: "Input should be 'date' or 'profile'")
+                }
+                if let sStr = queryItems.first(where: { $0.name == "start_date" })?.value {
+                    guard let sVal = Double(sStr), sVal.isFinite else {
+                        return validationErrorResponse(loc: ["start_date"], type: "float_parsing", msg: "Input should be a valid number")
+                    }
+                    startDateParam = sVal
+                }
+                if let eStr = queryItems.first(where: { $0.name == "end_date" })?.value {
+                    guard let eVal = Double(eStr), eVal.isFinite else {
+                        return validationErrorResponse(loc: ["end_date"], type: "float_parsing", msg: "Input should be a valid number")
+                    }
+                    endDateParam = eVal
+                }
+                if let q = queryItems.first(where: { $0.name == "query" })?.value {
+                    textQueryParam = q
+                }
+                let urlIds = queryItems.filter { $0.name == "ids[]" || $0.name == "ids" }.compactMap { $0.value }
+                if !urlIds.isEmpty {
+                    requestedIDs = urlIds.map { raw in
+                        if let intId = Int(raw) { return .int(intId) }
+                        return .string(raw)
+                    }
+                }
+            } else if method == "POST" {
+                guard let bodyData = extractHttpBody(from: request), !bodyData.isEmpty else {
+                    return encodeJsonError(statusCode: 400, payload: [
+                        "error": "Invalid JSON",
+                        "details": "Empty request body"
+                    ])
+                }
+                let parsedRoot: Any
+                do {
+                    parsedRoot = try JSONSerialization.jsonObject(with: bodyData, options: [.fragmentsAllowed])
+                } catch {
+                    return encodeJsonError(statusCode: 400, payload: [
+                        "error": "Invalid JSON",
+                        "details": error.localizedDescription
+                    ])
+                }
+                guard parsedRoot is [String: Any] else {
+                    return validationErrorResponse(
+                        loc: [],
+                        type: "model_type",
+                        msg: "Input should be a valid dictionary or instance of SearchParams"
+                    )
+                }
+                let params: MeticulousHistoryQueryParams
+                do {
+                    params = try JSONDecoder().decode(MeticulousHistoryQueryParams.self, from: bodyData)
+                } catch {
+                    return validationErrorResponse(loc: [], type: "value_error", msg: error.localizedDescription)
+                }
+                if let st = params.sort, st != "asc" && st != "desc" {
+                    return validationErrorResponse(loc: ["sort"], type: "enum", msg: "Input should be 'asc' or 'desc'")
+                }
+                if let ob = params.orderBy {
+                    for item in ob where item != "date" && item != "profile" {
+                        return validationErrorResponse(loc: ["order_by"], type: "enum", msg: "Input should be 'date' or 'profile'")
+                    }
+                }
+                if let d = params.dumpData { dumpDataParam = d }
+                if let m = params.maxResults { maxResultsParam = m }
+                if let ids = params.ids { requestedIDs = ids }
+                if let s = params.startDate { startDateParam = s }
+                if let e = params.endDate { endDateParam = e }
+                if let q = params.query { textQueryParam = q }
+                if let st = params.sort { sortParam = st }
             }
 
             let stableKeyById: [String: Int] = Dictionary(
@@ -498,7 +628,7 @@ public actor MeticulousServer {
                 uniquingKeysWith: { first, _ in first }
             )
             var candidates = allShots
-            
+
             if let ids = requestedIDs, !ids.isEmpty {
                 let intSet = Set(ids.compactMap { id -> Int? in
                     if case .int(let k) = id { return k }
@@ -517,10 +647,12 @@ public actor MeticulousServer {
                     return strSet.contains(lowerID) || strSet.contains(String(lowerID.prefix(8)))
                 }
             }
-            if let startStr = startDateParam, let startDate = parseDateFilter(startStr) {
+            if let startEpoch = startDateParam {
+                let startDate = Date(timeIntervalSince1970: startEpoch)
                 candidates = candidates.filter { $0.timestamp >= startDate }
             }
-            if let endStr = endDateParam, let endDate = parseDateFilter(endStr) {
+            if let endEpoch = endDateParam {
+                let endDate = Date(timeIntervalSince1970: endEpoch)
                 candidates = candidates.filter { $0.timestamp <= endDate }
             }
             if let textQuery = textQueryParam?.lowercased(), !textQuery.isEmpty {
@@ -528,20 +660,20 @@ public actor MeticulousServer {
                     $0.profileName.lowercased().contains(textQuery) || $0.id.lowercased().contains(textQuery)
                 }
             }
-            
+
             if sortParam == "asc" {
                 candidates.sort { $0.timestamp < $1.timestamp }
             } else {
                 candidates.sort { $0.timestamp > $1.timestamp }
             }
-            
+
             let finalSlice: ArraySlice<ShotRecord>
             if let maxResults = maxResultsParam {
                 finalSlice = maxResults <= 0 ? candidates[...] : candidates.prefix(maxResults)
             } else {
                 finalSlice = candidates.prefix(20)
             }
-            
+
             if dumpDataParam {
                 let detailed = finalSlice.map { record in
                     let stableKey = stableKeyById[record.id] ?? 1
@@ -563,16 +695,16 @@ public actor MeticulousServer {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             }
-            
+
             return httpResponse(statusCode: 200, json: "{\"history\":[]}")
         }
-        
-        // 5. Profile Catalog & Discovery Endpoints (Matching api/profiles.py)
+
+        // 5. Profile Catalog & Discovery Endpoints (api/profiles.rs)
         if path.hasPrefix("/api/v1/profile") {
             let loadedProfiles = await resolveActiveProfiles()
-            
-            // 5a. Profile Last
-            if path.contains("/last") {
+
+            // 5a. Profile Last (200 or 204)
+            if path == "/api/v1/profile/last" {
                 if let lastProfile = await resolveLastActiveProfile() {
                     let allShots = await resolveActiveShots()
                     let lastShotEpochMs = allShots.first.map { Int($0.timestamp.timeIntervalSince1970 * 1000) }
@@ -586,22 +718,22 @@ public actor MeticulousServer {
                         return httpResponse(statusCode: 200, json: jsonString)
                     }
                 }
-                return httpResponse(statusCode: 404, text: "No Profiles Available")
+                return emptyResponse(statusCode: 204)
             }
 
-            // 5b. Selected Profile
-            if path.contains("/selected") {
+            // 5b. Selected Profile (200 or 204)
+            if path == "/api/v1/profile/selected" {
                 if let selected = await resolveLastActiveProfile() {
                     if let encoded = try? JSONEncoder().encode(selected),
                        let jsonString = String(data: encoded, encoding: .utf8) {
                         return httpResponse(statusCode: 200, json: jsonString)
                     }
                 }
-                return httpResponse(statusCode: 404, text: "No Selected Profile")
+                return emptyResponse(statusCode: 204)
             }
-            
+
             // 5c. Default Presets Discovery
-            if path.contains("/defaults") {
+            if path == "/api/v1/profile/defaults" {
                 let response = MeticulousDefaultProfilesResponse(defaultProfiles: loadedProfiles, communityProfiles: [])
                 if let encoded = try? JSONEncoder().encode(response),
                    let jsonString = String(data: encoded, encoding: .utf8) {
@@ -609,10 +741,10 @@ public actor MeticulousServer {
                 }
             }
 
-            // 5d. Profile List (api/profiles.py line 41: default full=false strips stages, full=true includes stages)
-            if path.contains("/list") || path == "/api/v1/profile" || path == "/api/v1/profile/" {
+            // 5d. Profile List (default omits stages; ?full=true includes stages)
+            if path == "/api/v1/profile/list" || path == "/api/v1/profile" || path == "/api/v1/profile/" {
                 let isFull = urlComponents?.queryItems?.first(where: { $0.name == "full" })?.value?.lowercased() == "true"
-                
+
                 if isFull {
                     if let encoded = try? JSONEncoder().encode(loadedProfiles),
                        let jsonString = String(data: encoded, encoding: .utf8) {
@@ -626,12 +758,45 @@ public actor MeticulousServer {
                     }
                 }
             }
-            
-            // 5e. Load Profile Acknowledge
-            if path.contains("/load") {
-                let requestedId = path.components(separatedBy: "/").last ?? ""
+
+            // 5e. Profile Load Method Split (POST /profile/load, GET /profile/load/:id)
+            if path == "/api/v1/profile/load" || path == "/api/v1/profile/load/" {
+                guard method == "POST" else {
+                    return encodeJsonError(statusCode: 405, payload: [
+                        "status": "error",
+                        "error": "Method Not Allowed"
+                    ])
+                }
+                guard let bodyData = extractHttpBody(from: request),
+                      let dict = (try? JSONSerialization.jsonObject(with: bodyData)) as? [String: Any],
+                      let name = dict["name"] as? String,
+                      let id = dict["id"] as? String else {
+                    return encodeJsonError(statusCode: 400, payload: [
+                        "status": "error",
+                        "error": "Invalid profile JSON"
+                    ])
+                }
+                let ident = MeticulousProfileShortIdent(name: name, id: id)
+                if let encoded = try? JSONEncoder().encode(ident),
+                   let jsonString = String(data: encoded, encoding: .utf8) {
+                    return httpResponse(statusCode: 200, json: jsonString)
+                }
+            }
+
+            if path.hasPrefix("/api/v1/profile/load/") {
+                guard method == "GET" else {
+                    return encodeJsonError(statusCode: 405, payload: [
+                        "status": "error",
+                        "error": "Method Not Allowed"
+                    ])
+                }
+                let requestedId = String(path.dropFirst("/api/v1/profile/load/".count))
                 guard let targetProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(requestedId) == .orderedSame }) else {
-                    return httpResponse(statusCode: 404, json: "{\"error\":\"Profile not found\"}")
+                    return encodeJsonError(statusCode: 404, payload: [
+                        "status": "error",
+                        "error": "profile not found",
+                        "id": requestedId
+                    ])
                 }
                 self.explicitlyLoadedProfileId = targetProfile.id
                 let ident = MeticulousProfileShortIdent(name: targetProfile.name, id: targetProfile.id)
@@ -640,44 +805,55 @@ public actor MeticulousServer {
                     return httpResponse(statusCode: 200, json: jsonString)
                 }
             }
-            
+
             // 5f. Profile Lookup by Exact ID
-            let idComponent = path.components(separatedBy: "/").last ?? ""
-            if let matchedProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(idComponent) == .orderedSame }) {
-                if let encoded = try? JSONEncoder().encode(matchedProfile),
-                   let jsonString = String(data: encoded, encoding: .utf8) {
-                    return httpResponse(statusCode: 200, json: jsonString)
+            if path.hasPrefix("/api/v1/profile/get/") {
+                let idComponent = String(path.dropFirst("/api/v1/profile/get/".count))
+                if let matchedProfile = loadedProfiles.first(where: { $0.id.caseInsensitiveCompare(idComponent) == .orderedSame }) {
+                    if let encoded = try? JSONEncoder().encode(matchedProfile),
+                       let jsonString = String(data: encoded, encoding: .utf8) {
+                        return httpResponse(statusCode: 200, json: jsonString)
+                    }
                 }
-            } else if path.contains("/get/") {
-                return httpResponse(statusCode: 404, json: "{\"error\":\"Profile not found\"}")
+                return encodeJsonError(statusCode: 404, payload: [
+                    "status": "error",
+                    "error": "profile not found",
+                    "id": idComponent
+                ])
             }
 
             // 5g. Profile Safe Read-Only Stubs
-            if method == "POST" && path.contains("/save") {
+            if method == "POST" && path == "/api/v1/profile/save" {
                 let stubIdent = "{\"change_id\":\"\(UUID().uuidString)\"}"
                 return httpResponse(statusCode: 200, json: stubIdent)
             }
-            if method == "DELETE" {
+            if (method == "DELETE" || method == "GET") && path.hasPrefix("/api/v1/profile/delete/") {
                 return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
             }
         }
 
         // 6. Action, Hardware, Update, Sound, and Cloud Safe No-Op Stubs
-        if path.hasPrefix("/api/v1/action") {
-            let actionName = path.components(separatedBy: "/").last ?? ""
-            let json = "{\"status\":\"ok\",\"success\":true,\"action\":\"\(actionName)\",\"message\":\"manual_lever\"}"
-            return httpResponse(statusCode: 200, json: json)
+        if path.hasPrefix("/api/v1/action/") {
+            let actionName = String(path.dropFirst("/api/v1/action/".count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            if actionName == "abort" {
+                return emptyResponse(statusCode: 200)
+            }
+            if Self.allowedActions.contains(actionName) {
+                return encodeJsonError(statusCode: 200, payload: [
+                    "action": actionName,
+                    "status": "ok"
+                ])
+            }
+            return encodeJsonError(statusCode: 400, payload: [
+                "status": "error",
+                "action": actionName,
+                "allowed_actions": Self.allowedActions
+            ])
         }
         if path.hasPrefix("/api/v1/update") {
             return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
         }
         if path.hasPrefix("/api/v1/sounds") {
-            return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
-        }
-        if path.hasPrefix("/api/v1/machine/backlight") {
-            return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
-        }
-        if path.hasPrefix("/api/v1/machine/time") {
             return httpResponse(statusCode: 200, json: "{\"status\":\"ok\"}")
         }
         if path.hasPrefix("/api/v1/notifications") {
@@ -753,7 +929,7 @@ public actor MeticulousServer {
         return records
     }
 
-    // MARK: - Parsing Helpers
+    // MARK: - Parsing & Error Helpers
 
     private func extractHttpBody(from request: String) -> Data? {
         guard let range = request.range(of: "\r\n\r\n") else { return nil }
@@ -762,22 +938,21 @@ public actor MeticulousServer {
         return bodyString.data(using: .utf8)
     }
 
-    private func parseDateFilter(_ dateStr: String) -> Date? {
-        if let epoch = Double(dateStr) {
-            let seconds = epoch > 100_000_000_000 ? epoch / 1000.0 : epoch
-            return Date(timeIntervalSince1970: seconds)
+    private func validationErrorResponse(loc: [String], type: String, msg: String) -> Data {
+        let arr: [[String: Any]] = [["type": type, "loc": loc, "msg": msg]]
+        if let data = try? JSONSerialization.data(withJSONObject: arr),
+           let json = String(data: data, encoding: .utf8) {
+            return httpResponse(statusCode: 422, json: json)
         }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: dateStr) { return d }
-        iso.formatOptions = [.withInternetDateTime]
-        if let d = iso.date(from: dateStr) { return d }
-        
-        let simple = DateFormatter()
-        simple.dateFormat = "yyyy-MM-dd"
-        simple.locale = Locale(identifier: "en_US_POSIX")
-        simple.timeZone = TimeZone(secondsFromGMT: 0)
-        return simple.date(from: dateStr)
+        return httpResponse(statusCode: 422, json: "[{\"type\":\"\(type)\",\"msg\":\"\(msg)\"}]")
+    }
+
+    private func encodeJsonError(statusCode: Int, payload: [String: Any]) -> Data {
+        if let data = try? JSONSerialization.data(withJSONObject: payload),
+           let json = String(data: data, encoding: .utf8) {
+            return httpResponse(statusCode: statusCode, json: json)
+        }
+        return httpResponse(statusCode: statusCode, json: "{}")
     }
 
     // MARK: - HTTP Encoders
@@ -785,8 +960,13 @@ public actor MeticulousServer {
     private func statusReason(for statusCode: Int) -> String {
         switch statusCode {
         case 200: return "OK"
+        case 204: return "No Content"
+        case 301: return "Moved Permanently"
         case 400: return "Bad Request"
+        case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 405: return "Method Not Allowed"
+        case 409: return "Conflict"
         case 422: return "Unprocessable Entity"
         default: return "OK"
         }
@@ -800,7 +980,31 @@ public actor MeticulousServer {
             "Access-Control-Allow-Headers: *",
             "Connection: close"
         ].joined(separator: "\r\n") + "\r\n\r\n"
-        
+
+        return Data(headers.utf8)
+    }
+
+    private func redirectResponse(location: String) -> Data {
+        let headers = [
+            "HTTP/1.1 301 Moved Permanently",
+            "Location: \(location)",
+            "Access-Control-Allow-Origin: *",
+            "Content-Length: 0",
+            "Connection: close"
+        ].joined(separator: "\r\n") + "\r\n\r\n"
+
+        return Data(headers.utf8)
+    }
+
+    private func emptyResponse(statusCode: Int) -> Data {
+        let headers = [
+            "HTTP/1.1 \(statusCode) \(statusReason(for: statusCode))",
+            "Access-Control-Allow-Origin: *",
+            "Access-Control-Allow-Methods: GET, POST, OPTIONS, DELETE",
+            "Access-Control-Allow-Headers: *",
+            "Connection: close"
+        ].joined(separator: "\r\n") + "\r\n\r\n"
+
         return Data(headers.utf8)
     }
 
@@ -814,10 +1018,10 @@ public actor MeticulousServer {
             "Connection: close",
             "Content-Length: \(json.utf8.count)"
         ].joined(separator: "\r\n") + "\r\n\r\n"
-        
+
         return Data((headers + json).utf8)
     }
-    
+
     private func httpResponse(statusCode: Int, text: String) -> Data {
         let headers = [
             "HTTP/1.1 \(statusCode) \(statusReason(for: statusCode))",
@@ -828,7 +1032,7 @@ public actor MeticulousServer {
             "Connection: close",
             "Content-Length: \(text.utf8.count)"
         ].joined(separator: "\r\n") + "\r\n\r\n"
-        
+
         return Data((headers + text).utf8)
     }
 }
