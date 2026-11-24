@@ -67,28 +67,39 @@ public struct ShotHistoryBrowserView: View {
             Theme.Surface.canvas
                 .ignoresSafeArea()
             
-            VStack(spacing: 0) {
-                topBar
-                    .avoidingWindowControls()
-                    .padding(.horizontal, 24)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
+            GeometryReader { proxy in
+                let viewport = ViewportRegime(size: proxy.size)
+                let outerHPad = viewport.isCompact
+                    ? Theme.History.outerHorizontalPaddingCompact
+                    : Theme.History.outerHorizontalPaddingRegular
                 
-                Divider().background(Theme.Border.hair)
-                
-                if filteredShots.isEmpty {
-                    emptyStateView
-                } else {
-                    HStack(spacing: 0) {
-                        masterShotList
-                            .frame(minWidth: 260, idealWidth: 290, maxWidth: 310)
-                        
-                        Divider().background(Theme.Border.hair)
-                        
-                        if let shot = selectedShot {
-                            detailTelemetryPane(for: shot)
-                        } else {
-                            Spacer()
+                VStack(spacing: 0) {
+                    topBar(viewport: viewport)
+                        .avoidingWindowControls()
+                        .padding(.horizontal, outerHPad)
+                        .padding(.top, viewport.isCompactHeight ? 8 : 14)
+                        .padding(.bottom, viewport.isCompactHeight ? 8 : 12)
+                    
+                    Divider().background(Theme.Border.hair)
+                    
+                    if filteredShots.isEmpty {
+                        emptyStateView
+                    } else {
+                        HStack(spacing: 0) {
+                            masterShotList(viewport: viewport)
+                                .frame(
+                                    minWidth: Theme.History.listMinWidth,
+                                    idealWidth: Theme.History.listIdealWidth,
+                                    maxWidth: Theme.History.listMaxWidth
+                                )
+                            
+                            Divider().background(Theme.Border.hair)
+                            
+                            if let shot = selectedShot {
+                                detailTelemetryPane(for: shot, viewport: viewport)
+                            } else {
+                                Spacer()
+                            }
                         }
                     }
                 }
@@ -139,8 +150,8 @@ public struct ShotHistoryBrowserView: View {
     
     // MARK: - Top Navigation Bar
     
-    private var topBar: some View {
-        HStack(spacing: 14) {
+    private func topBar(viewport: ViewportRegime) -> some View {
+        HStack(spacing: viewport.isCompact ? 10 : 14) {
             if let navigationMenu {
                 navigationMenu
             }
@@ -185,7 +196,7 @@ public struct ShotHistoryBrowserView: View {
                 TextField("Search...", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
-                    .frame(minWidth: 80, idealWidth: 160, maxWidth: 200)
+                    .frame(minWidth: 70, idealWidth: 150, maxWidth: 200)
                 
                 if !searchQuery.isEmpty {
                     Button(action: { searchQuery = "" }) {
@@ -209,8 +220,10 @@ public struct ShotHistoryBrowserView: View {
     
     // MARK: - Master Shot List
     
-    private var masterShotList: some View {
-        List {
+    private func masterShotList(viewport: ViewportRegime) -> some View {
+        let sideInset: CGFloat = viewport.isCompact ? 10 : 14
+        
+        return List {
             ForEach(filteredShots) { shot in
                 shotRowCard(shot: shot, isSelected: shot.id == selectedShot?.id)
                     .contentShape(Rectangle())
@@ -241,7 +254,7 @@ public struct ShotHistoryBrowserView: View {
                             Label("Delete", systemImage: "trash")
                         }
                     }
-                    .listRowInsets(EdgeInsets(top: 3, leading: 14, bottom: 3, trailing: 14))
+                    .listRowInsets(EdgeInsets(top: 3, leading: sideInset, bottom: 3, trailing: sideInset))
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
@@ -275,8 +288,10 @@ public struct ShotHistoryBrowserView: View {
                 Text(formattedDate(shot.timestamp))
                     .font(.system(size: 10, design: .monospaced))
                     .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
                 
-                Spacer()
+                Spacer(minLength: 4)
                 
                 HStack(spacing: 8) {
                     Text(String(format: "%.1fg", shot.finalWeight))
@@ -287,6 +302,7 @@ public struct ShotHistoryBrowserView: View {
                         .font(.system(size: 10, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
+                .fixedSize()
             }
         }
         .padding(10)
@@ -300,7 +316,7 @@ public struct ShotHistoryBrowserView: View {
     
     // MARK: - Detail Telemetry Pane
     
-    private func detailTelemetryPane(for shot: ShotRecord) -> some View {
+    private func detailTelemetryPane(for shot: ShotRecord, viewport: ViewportRegime) -> some View {
         let peakPressure = shot.samples.map(\.pressure).max() ?? 0.0
         let peakFlow = shot.samples.map(\.flow).max() ?? 0.0
         let yCeiling = calculateTightCeiling(peakPressure: peakPressure, peakFlow: peakFlow)
@@ -308,33 +324,37 @@ public struct ShotHistoryBrowserView: View {
         let maxSampleTime = shot.samples.last?.timestamp ?? shot.duration
         let xCeiling = max(max(shot.duration, maxSampleTime) + 0.5, 10.0)
         
+        let detailHPad = viewport.isCompact
+            ? Theme.History.detailHorizontalPaddingCompact
+            : Theme.History.detailHorizontalPaddingRegular
+        
         return VStack(spacing: 0) {
             // 1. Dossier Header
-            dossierHeader(for: shot)
-                .padding(.horizontal, 24)
-                .padding(.top, 16)
-                .padding(.bottom, 14)
+            dossierHeader(for: shot, isCompactHeight: viewport.isCompactHeight)
+                .padding(.horizontal, detailHPad)
+                .padding(.top, viewport.isCompactHeight ? 8 : 16)
+                .padding(.bottom, viewport.isCompactHeight ? 8 : 14)
             
             Divider().background(Theme.Border.hair)
             
             // 2. High-Density Telemetry Chart
             telemetryChart(shot: shot, yCeiling: yCeiling, xCeiling: xCeiling)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                .padding(.bottom, 8)
+                .padding(.horizontal, viewport.isCompact ? 10 : 16)
+                .padding(.top, viewport.isCompactHeight ? 8 : 14)
+                .padding(.bottom, viewport.isCompactHeight ? 4 : 8)
             
             // 3. Stage Sequence Breadcrumbs
             stageBreadcrumbBar(for: shot)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 10)
+                .padding(.horizontal, detailHPad)
+                .padding(.bottom, viewport.isCompactHeight ? 6 : 10)
             
             Divider().background(Theme.Border.hair)
             
             // 4. Integrated 4-Card Legend Footer
-            telemetryLegendFooter(shot: shot, peakPressure: peakPressure, peakFlow: peakFlow)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+            telemetryLegendFooter(shot: shot, peakPressure: peakPressure, peakFlow: peakFlow, isCompactHeight: viewport.isCompactHeight)
+                .padding(.horizontal, viewport.isCompact ? 12 : 16)
+                .padding(.vertical, viewport.isCompactHeight ? 6 : 10)
                 .background(Theme.Surface.footer)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -342,17 +362,17 @@ public struct ShotHistoryBrowserView: View {
     
     // MARK: - Dossier Header
     
-    private func dossierHeader(for shot: ShotRecord) -> some View {
+    private func dossierHeader(for shot: ShotRecord, isCompactHeight: Bool) -> some View {
         let dose = shot.doseWeight ?? 18.0
         
-        return HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: isCompactHeight ? 2 : 3) {
                 Text(shot.profileName)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.system(size: isCompactHeight ? 14 : 15, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 
-                // Barista Shorthand: Temp · Dose In ➔ Yield Out · Ratio
+                // Barista Shorthand: Temp · Dose In ➔ Yield Out · Ratio (Single-line safe)
                 HStack(spacing: 6) {
                     Text(String(format: "%.0f°C", shot.brewTemperature))
                         .foregroundStyle(.secondary)
@@ -369,9 +389,11 @@ public struct ShotHistoryBrowserView: View {
                         .foregroundStyle(.white.opacity(0.9))
                 }
                 .font(.system(size: 11, design: .monospaced))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             }
             
-            Spacer()
+            Spacer(minLength: 6)
             
             HStack(spacing: 8) {
                 // Archived Profile Audit Action Trigger
@@ -395,6 +417,7 @@ public struct ShotHistoryBrowserView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
                 
                 // Explicit Playback / Live Replay Action Trigger
                 Button {
@@ -417,6 +440,7 @@ public struct ShotHistoryBrowserView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
             }
         }
     }
@@ -518,32 +542,39 @@ public struct ShotHistoryBrowserView: View {
     private func stageBreadcrumbBar(for shot: ShotRecord) -> some View {
         let names = extractExecutedStageNames(for: shot)
         
-        return HStack(spacing: 8) {
-            ForEach(Array(names.enumerated()), id: \.offset) { index, name in
-                Text(name.uppercased())
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                
-                if index < names.count - 1 {
-                    Text("➔")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Theme.Border.active)
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(names.enumerated()), id: \.offset) { index, name in
+                    Text(name.uppercased())
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    
+                    if index < names.count - 1 {
+                        Text("➔")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Theme.Border.active)
+                    }
                 }
             }
-            Spacer()
         }
     }
     
     // MARK: - 4-Card Legend Footer
     
-    private func telemetryLegendFooter(shot: ShotRecord, peakPressure: Double, peakFlow: Double) -> some View {
+    private func telemetryLegendFooter(
+        shot: ShotRecord,
+        peakPressure: Double,
+        peakFlow: Double,
+        isCompactHeight: Bool
+    ) -> some View {
         HStack(spacing: 8) {
             legendMetricCard(
                 category: "PEAK",
                 title: "PRESSURE",
                 value: String(format: "%.1f", peakPressure),
                 unit: "BAR",
-                swatchStyle: .solid(Theme.Telemetry.pressure)
+                swatchStyle: .solid(Theme.Telemetry.pressure),
+                isCompactHeight: isCompactHeight
             )
             
             legendMetricCard(
@@ -551,7 +582,8 @@ public struct ShotHistoryBrowserView: View {
                 title: "FLOW",
                 value: String(format: "%.1f", peakFlow),
                 unit: "mL/s",
-                swatchStyle: .solid(Theme.Telemetry.flow)
+                swatchStyle: .solid(Theme.Telemetry.flow),
+                isCompactHeight: isCompactHeight
             )
             
             legendMetricCard(
@@ -559,7 +591,8 @@ public struct ShotHistoryBrowserView: View {
                 title: "WEIGHT",
                 value: String(format: "%.1f", shot.finalWeight),
                 unit: "G",
-                swatchStyle: .solid(Theme.Telemetry.weight)
+                swatchStyle: .solid(Theme.Telemetry.weight),
+                isCompactHeight: isCompactHeight
             )
             
             legendMetricCard(
@@ -567,7 +600,8 @@ public struct ShotHistoryBrowserView: View {
                 title: "TIME",
                 value: String(format: "%02d:%02d", Int(shot.duration) / 60, Int(shot.duration) % 60),
                 unit: "S",
-                swatchStyle: .none
+                swatchStyle: .none,
+                isCompactHeight: isCompactHeight
             )
         }
     }
@@ -577,9 +611,10 @@ public struct ShotHistoryBrowserView: View {
         title: String,
         value: String,
         unit: String,
-        swatchStyle: SwatchStyle
+        swatchStyle: SwatchStyle,
+        isCompactHeight: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 2 : 3) {
             Text(category)
                 .font(.system(size: 8, weight: .black, design: .monospaced))
                 .foregroundStyle(.tertiary)
@@ -594,7 +629,7 @@ public struct ShotHistoryBrowserView: View {
             
             HStack(alignment: .lastTextBaseline, spacing: 2) {
                 Text(value)
-                    .font(.system(size: 17, weight: .black, design: .monospaced))
+                    .font(.system(size: isCompactHeight ? 15 : 17, weight: .black, design: .monospaced))
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
@@ -606,7 +641,7 @@ public struct ShotHistoryBrowserView: View {
             }
         }
         .padding(.horizontal, 9)
-        .padding(.vertical, 7)
+        .padding(.vertical, isCompactHeight ? 5 : 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card)
         .cornerRadius(Theme.Layout.cardRadius)

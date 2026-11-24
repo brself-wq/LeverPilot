@@ -58,16 +58,18 @@ public enum Theme {
     
     // MARK: - Responsive Breakpoints & Window Guardrails
     public enum Responsive {
-        /// Width below which 2-column layouts collapse & compact headers engage (30–50% iPad companion, narrow Mac)
+        /// Width below which 2-column layouts collapse & compact headers engage
         public static let compactWidthThreshold: CGFloat = 600
         /// Height below which cockpit screens budget tightly (iPhone Landscape ~340–393pt, short floating windows)
         public static let compactHeightThreshold: CGFloat = 500
-        /// Width below which wide search fields collapse or hide to protect top-bar status pills
-        public static let compactSearchWidthThreshold: CGFloat = 720
+        /// Width below which wide search fields hide on Brew to keep top-bar pills clear of •••
+        public static let compactSearchWidthThreshold: CGFloat = 820
         /// macOS desktop default window size (matches 11" iPad Full Gold Standard)
         public static let macDefaultWindowSize = CGSize(width: 1180, height: 820)
         /// macOS desktop minimum envelope (prevents crushing views or overhanging Playback's 800×600 sheet)
         public static let macMinWindowSize = CGSize(width: 900, height: 640)
+        /// iPadOS floating window minimum envelope (matches comfortable 2-column History floor)
+        public static let iPadMinWindowSize = CGSize(width: 720, height: 480)
     }
     
     // MARK: - Brew Console Metrics
@@ -97,6 +99,17 @@ public enum Theme {
         public static let compactHeightDialScale: CGFloat = 0.68
         public static let compactWidthDialScale: CGFloat = 0.85
         public static let defaultCompactHeightDialMode: CompactBrewDialMode = .scaled
+    }
+    
+    // MARK: - History Browser Metrics
+    public enum History {
+        public static let listMinWidth: CGFloat = 240
+        public static let listIdealWidth: CGFloat = 275
+        public static let listMaxWidth: CGFloat = 300
+        public static let outerHorizontalPaddingRegular: CGFloat = 24
+        public static let outerHorizontalPaddingCompact: CGFloat = 14
+        public static let detailHorizontalPaddingRegular: CGFloat = 24
+        public static let detailHorizontalPaddingCompact: CGFloat = 16
     }
 }
 

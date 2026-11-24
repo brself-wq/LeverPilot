@@ -64,13 +64,9 @@ public struct QuickHardwareDockView: View {
                 Text(String(format: "%.1fg", w))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
-            } else if isCompact {
-                Text("--")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.tertiary)
             } else {
-                Text("NO SCALE")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                Text("--")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
         }
@@ -98,13 +94,9 @@ public struct QuickHardwareDockView: View {
                 Text(String(format: "%.1f bar", p))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
-            } else if isCompact {
-                Text("--")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.tertiary)
             } else {
-                Text("NO PRESSURE DEVICE")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                Text("--")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
         }

@@ -61,44 +61,33 @@ struct LeverPilotApp: App {
         .windowResizability(.contentMinSize)
         #else
         WindowGroup {
+            let isPad = UIDevice.current.userInterfaceIdiom == .pad
             rootShellView
+                .frame(
+                    minWidth: isPad ? Theme.Responsive.iPadMinWindowSize.width : nil,
+                    minHeight: isPad ? Theme.Responsive.iPadMinWindowSize.height : nil
+                )
         }
+        .windowResizability(.contentMinSize)
         #endif
     }
     
     private var rootShellView: some View {
-        GeometryReader { proxy in
-            let viewport = ViewportRegime(size: proxy.size)
+        ZStack {
+            // 1. BASE LAYER: Active Workspace (Each hosts universalHamburgerMenu top-leading)
+            workspaceLayer
+                .transition(.opacity)
             
-            ZStack {
-                // 1. BASE LAYER: Active Workspace
-                workspaceLayer
-                    .transition(.opacity)
-                
-                // 2. BREW BOTTOM-LEFT HAMBURGER MENU (History & Settings host it in their top-leading bar)
-                if currentDestination == .brew {
-                    VStack {
-                        Spacer()
-                        HStack {
-                            universalHamburgerMenu
-                                .padding(.leading, viewport.isCompact ? Theme.Brew.outerHorizontalPaddingCompact : Theme.Brew.outerHorizontalPaddingRegular)
-                                .padding(.bottom, viewport.isCompact ? 10 : 22)
-                            Spacer()
-                        }
-                    }
-                }
-                
-                // 3. EXTRACTION LAYER: Cross-Platform HUD (Visible only in flight)
-                extractionOverlay
-                
-                // 4. ACCESSIBLE ABORT CONFIRMATION MODAL
-                abortConfirmationOverlay
-                
-                // 5. POST-SHOT LAYER: Full-Screen Shot Record / Shot History
-                postShotReviewOverlay
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // 2. EXTRACTION LAYER: Cross-Platform HUD (Visible only in flight)
+            extractionOverlay
+            
+            // 3. ACCESSIBLE ABORT CONFIRMATION MODAL
+            abortConfirmationOverlay
+            
+            // 4. POST-SHOT LAYER: Full-Screen Shot Record / Shot History
+            postShotReviewOverlay
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .preferredColorScheme(.dark)
         .modifier(
             AppLifecycleModifier(
@@ -134,7 +123,9 @@ struct LeverPilotApp: App {
                     onArm: { profile, dose, scenario in
                         launchShot(with: profile, dose: dose, primedScenario: scenario)
                     }
-                )
+                ) {
+                    universalHamburgerMenu
+                }
             case .history:
                 ShotHistoryBrowserView(shotRecordStore: shotRecordStore) {
                     universalHamburgerMenu

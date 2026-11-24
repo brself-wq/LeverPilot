@@ -22,6 +22,7 @@ public struct ProfileConsoleView: View {
     let shotRecordStore: ShotRecordStore
     let settings: SettingsStore
     let onArm: (Profile, Double, ShotRecord?) -> Void
+    private let navigationMenu: AnyView?
     
     @AppStorage("lastSelectedProfileID") private var lastSelectedProfileID: String = ""
     @AppStorage("debug.compactBrewDialMode") private var compactDialModeRaw: String = Theme.Brew.defaultCompactHeightDialMode.rawValue
@@ -60,6 +61,26 @@ public struct ProfileConsoleView: View {
         self.shotRecordStore = shotRecordStore
         self.settings = settings
         self.onArm = onArm
+        self.navigationMenu = nil
+        self._sessionDose = State(initialValue: settings.defaultDose)
+    }
+    
+    public init<MenuContent: View>(
+        profiles: [Profile],
+        profileStore: ProfileStore,
+        bleManager: EspressoBLEManager,
+        shotRecordStore: ShotRecordStore,
+        settings: SettingsStore,
+        onArm: @escaping (Profile, Double, ShotRecord?) -> Void,
+        @ViewBuilder navigationMenu: () -> MenuContent
+    ) {
+        self.profiles = profiles
+        self.profileStore = profileStore
+        self.bleManager = bleManager
+        self.shotRecordStore = shotRecordStore
+        self.settings = settings
+        self.onArm = onArm
+        self.navigationMenu = AnyView(navigationMenu())
         self._sessionDose = State(initialValue: settings.defaultDose)
     }
     
@@ -105,7 +126,7 @@ public struct ProfileConsoleView: View {
                         : (viewport.isCompactWidth ? Theme.Brew.compactWidthDialScale : 1.0)
                     
                     VStack(spacing: 0) {
-                        // 1. Top Bar: Hardware/Debug (Left) vs Optional Search/Count (Right)
+                        // 1. Top Bar: Menu + Hardware/Debug (Left) vs Optional Search/Count (Right)
                         consoleTopBar(viewport: viewport)
                             .avoidingWindowControls()
                             .padding(.horizontal, outerHPad)
@@ -301,6 +322,10 @@ public struct ProfileConsoleView: View {
     
     private func consoleTopBar(viewport: ViewportRegime) -> some View {
         HStack(spacing: viewport.isCompact ? 8 : 12) {
+            if let navigationMenu {
+                navigationMenu
+            }
+            
             QuickHardwareDockView(
                 bleManager: bleManager,
                 isCompact: viewport.isCompactWidth
