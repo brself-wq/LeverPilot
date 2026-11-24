@@ -44,13 +44,16 @@ public struct ExitTriggersPanelView: View {
                 Text(exitTriggerItems.first?.label == "Final Weight Cutoff" ? "FINAL WEIGHT CUTOFF" : "EXIT TRIGGERS")
                     .font(.system(size: 11, weight: .black, design: .monospaced))
                     .foregroundStyle(.secondary)
-                Spacer()
+                    .lineLimit(1)
+                Spacer(minLength: 6)
                 if let leading = exitTriggerItems.first(where: { $0.isLeading }) {
                     let leadingColor = itemColor(for: leading)
                     
                     Text("\(leading.label.uppercased()) LEADING (\(Int(leading.progress * 100))%)")
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .foregroundStyle(leadingColor)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
             
@@ -69,17 +72,21 @@ public struct ExitTriggersPanelView: View {
                         let color = itemColor(for: item)
                         
                         VStack(alignment: .leading, spacing: 4) {
-                            HStack {
+                            HStack(spacing: 4) {
                                 Image(systemName: item.icon)
                                     .font(.system(size: 11))
                                     .foregroundStyle(item.isLeading ? color : .secondary)
                                 Text(item.label)
                                     .font(.system(size: 11, weight: item.isLeading ? .bold : .medium))
                                     .foregroundStyle(item.isLeading ? .primary : .secondary)
-                                Spacer()
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Spacer(minLength: 4)
                                 Text("\(item.currentString) / \(item.targetString)")
                                     .font(.system(size: 10, weight: .medium, design: .monospaced))
                                     .foregroundStyle(isBlonding ? Color.blondingAmber : .secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
                             }
                             
                             GeometryReader { geo in

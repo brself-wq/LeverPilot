@@ -117,6 +117,9 @@ public struct BaristaHUDView: View {
     let isScaleStale: Bool
     let isPressureStale: Bool
     
+    // Compact vertical telemetry flag (used when Replay's bottom bar shares <440pt height)
+    let isCompactTelemetry: Bool
+    
     @State private var alarmFlashPhase: Bool = false
     
     public init(
@@ -135,7 +138,8 @@ public struct BaristaHUDView: View {
         actualWeight: Double? = nil,
         approachProgress: Double? = nil,
         isScaleStale: Bool = false,
-        isPressureStale: Bool = false
+        isPressureStale: Bool = false,
+        isCompactTelemetry: Bool = false
     ) {
         self.frame = frame
         self.planCurve = planCurve
@@ -153,6 +157,7 @@ public struct BaristaHUDView: View {
         self.approachProgress = approachProgress
         self.isScaleStale = isScaleStale
         self.isPressureStale = isPressureStale
+        self.isCompactTelemetry = isCompactTelemetry
     }
     
     private var displayElapsedTime: Double {
@@ -165,6 +170,10 @@ public struct BaristaHUDView: View {
     
     private var displayActualWeight: Double {
         actualWeight ?? frame.actualWeight
+    }
+    
+    private var activeStageNumber: Int? {
+        stagePills.first(where: { $0.state == .active })?.stageNumber
     }
     
     public var body: some View {
@@ -182,9 +191,11 @@ public struct BaristaHUDView: View {
                         displayStageTime: displayStageTime,
                         displayActualWeight: displayActualWeight,
                         finalWeightTarget: finalWeightTarget,
-                        isAlarmActive: isAlarmActive
+                        isAlarmActive: isAlarmActive,
+                        isCompactHeight: isCompactTelemetry
                     )
-                    .frame(width: 280)
+                    .frame(width: Theme.HUD.leftColumnWidth)
+                    .frame(maxHeight: .infinity, alignment: .top)
                     
                     VStack(spacing: 8) {
                         StageDynamicsChartView(
@@ -236,29 +247,44 @@ public struct BaristaHUDView: View {
                     .foregroundStyle(.tertiary)
                     .padding(.vertical, 6)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(stagePills) { pill in
-                            StagePill(
-                                stageNumber: pill.stageNumber,
-                                title: pill.title,
-                                icon: pill.icon,
-                                state: pill.state,
-                                metric: pill.metric
-                            )
-                            
-                            if pill.stageNumber < stagePills.count {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(.tertiary)
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(stagePills) { pill in
+                                StagePill(
+                                    stageNumber: pill.stageNumber,
+                                    title: pill.title,
+                                    icon: pill.icon,
+                                    state: pill.state,
+                                    metric: pill.metric
+                                )
+                                .id(pill.stageNumber)
+                                
+                                if pill.stageNumber < stagePills.count {
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(.tertiary)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 2)
+                    }
+                    .onAppear {
+                        if let target = activeStageNumber {
+                            scrollProxy.scrollTo(target, anchor: .center)
+                        }
+                    }
+                    .onChange(of: activeStageNumber) { _, target in
+                        if let target {
+                            withAnimation(.easeInOut(duration: 0.3)) {
+                                scrollProxy.scrollTo(target, anchor: .center)
                             }
                         }
                     }
-                    .padding(.horizontal, 2)
                 }
             }
             
-            Spacer()
+            Spacer(minLength: 4)
             
             // Sensor Staleness Warning Chips
             HStack(spacing: 8) {
@@ -271,6 +297,7 @@ public struct BaristaHUDView: View {
             }
             .padding(.trailing, 48) // Clearance for top-trailing abort 'xmark' button
         }
+        .avoidingWindowControls()
         .padding(.horizontal, 12)
         .frame(height: 32)
     }

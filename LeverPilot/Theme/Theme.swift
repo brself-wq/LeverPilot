@@ -111,6 +111,15 @@ public enum Theme {
         public static let detailHorizontalPaddingRegular: CGFloat = 24
         public static let detailHorizontalPaddingCompact: CGFloat = 16
     }
+    
+    // MARK: - HUD & Replay Metrics
+    public enum HUD {
+        public static let leftColumnWidth: CGFloat = 280
+        public static let floatingDockWidth: CGFloat = 270
+        public static let compactBarHeight: CGFloat = 40
+        /// Height below which LeftCockpitView tightens when Replay's bottom bar is active (iPhone Landscape)
+        public static let compactTelemetryHeightThreshold: CGFloat = 440
+    }
 }
 
 // MARK: - Available-Space Regime Classifier

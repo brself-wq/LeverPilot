@@ -18,6 +18,7 @@ public struct LeftCockpitView: View {
     let displayActualWeight: Double
     let finalWeightTarget: Double
     let isAlarmActive: Bool
+    let isCompactHeight: Bool
     
     public init(
         frame: GuidanceFrame,
@@ -25,7 +26,8 @@ public struct LeftCockpitView: View {
         displayStageTime: Double,
         displayActualWeight: Double,
         finalWeightTarget: Double,
-        isAlarmActive: Bool
+        isAlarmActive: Bool,
+        isCompactHeight: Bool = false
     ) {
         self.frame = frame
         self.displayElapsedTime = displayElapsedTime
@@ -33,6 +35,7 @@ public struct LeftCockpitView: View {
         self.displayActualWeight = displayActualWeight
         self.finalWeightTarget = finalWeightTarget
         self.isAlarmActive = isAlarmActive
+        self.isCompactHeight = isCompactHeight
     }
     
     private var isOverrun: Bool {
@@ -70,7 +73,7 @@ public struct LeftCockpitView: View {
     }
     
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 6 : 10) {
             
             // Macro Shot Status: Clocks & Weight Yield
             HStack(spacing: 8) {
@@ -107,7 +110,7 @@ public struct LeftCockpitView: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 6)
+            .padding(.vertical, isCompactHeight ? 4 : 6)
             .background(Color.white.opacity(0.04))
             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             .overlay(
@@ -123,6 +126,7 @@ public struct LeftCockpitView: View {
                     .font(.caption2)
                     .fontWeight(.black)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
                 HStack(spacing: 4) {
                     Image(systemName: themeIcon)
@@ -139,7 +143,7 @@ public struct LeftCockpitView: View {
             // Big Actual Reading
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(String(format: "%.1f", frame.actualValue))
-                    .font(.system(size: 58, weight: .black, design: .rounded).monospacedDigit())
+                    .font(.system(size: isCompactHeight ? 44 : 58, weight: .black, design: .rounded).monospacedDigit())
                     .foregroundStyle(themeColor)
                 Text(unitString)
                     .font(.title3)
@@ -171,7 +175,7 @@ public struct LeftCockpitView: View {
                 let limitColor = limit.metric.themeColor
                 let limitIcon = limit.metric == .pressure ? "gauge.with.dots.needle.bottom.50percent" : "water.waves"
                 
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: isCompactHeight ? 3 : 5) {
                     HStack {
                         Image(systemName: isAlarmActive ? "exclamationmark.triangle.fill" : limitIcon)
                             .font(.system(size: 10))
@@ -200,15 +204,15 @@ public struct LeftCockpitView: View {
                     }
                     .frame(height: 4)
                 }
-                .padding(.top, 2)
+                .padding(.top, isCompactHeight ? 0 : 2)
             } else {
                 Text("No limit active")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
-                    .padding(.top, 2)
+                    .padding(.top, isCompactHeight ? 0 : 2)
             }
         }
-        .padding(14)
+        .padding(isCompactHeight ? 10 : 14)
         .background(Color.white.opacity(0.04))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
