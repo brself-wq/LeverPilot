@@ -10,6 +10,7 @@ import MeticulousProfile
 public struct ShotHistoryBrowserView: View {
     let shotRecordStore: ShotRecordStore
     var onReplayRequested: ((ShotRecord) -> Void)? = nil
+    private let navigationMenu: AnyView?
     
     @State private var selectedShotID: String? = nil
     @State private var searchQuery: String = ""
@@ -24,6 +25,17 @@ public struct ShotHistoryBrowserView: View {
     ) {
         self.shotRecordStore = shotRecordStore
         self.onReplayRequested = onReplayRequested
+        self.navigationMenu = nil
+    }
+    
+    public init<MenuContent: View>(
+        shotRecordStore: ShotRecordStore,
+        onReplayRequested: ((ShotRecord) -> Void)? = nil,
+        @ViewBuilder navigationMenu: () -> MenuContent
+    ) {
+        self.shotRecordStore = shotRecordStore
+        self.onReplayRequested = onReplayRequested
+        self.navigationMenu = AnyView(navigationMenu())
     }
     
     // MARK: - Filtered & Sorted Scenarios
@@ -57,6 +69,7 @@ public struct ShotHistoryBrowserView: View {
             
             VStack(spacing: 0) {
                 topBar
+                    .avoidingWindowControls()
                     .padding(.horizontal, 24)
                     .padding(.top, 14)
                     .padding(.bottom, 12)
@@ -128,6 +141,10 @@ public struct ShotHistoryBrowserView: View {
     
     private var topBar: some View {
         HStack(spacing: 14) {
+            if let navigationMenu {
+                navigationMenu
+            }
+            
             HStack(spacing: 6) {
                 Button(action: selectPreviousShot) {
                     Image(systemName: "chevron.left")
@@ -154,9 +171,10 @@ public struct ShotHistoryBrowserView: View {
                 Text(String(format: "%02d / %02d", idx + 1, filteredShots.count))
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             
-            Spacer()
+            Spacer(minLength: 6)
             
             // Search Input Field
             HStack(spacing: 8) {
@@ -167,7 +185,7 @@ public struct ShotHistoryBrowserView: View {
                 TextField("Search...", text: $searchQuery)
                     .textFieldStyle(.plain)
                     .font(.system(size: 12))
-                    .frame(minWidth: 100, idealWidth: 160, maxWidth: 200)
+                    .frame(minWidth: 80, idealWidth: 160, maxWidth: 200)
                 
                 if !searchQuery.isEmpty {
                     Button(action: { searchQuery = "" }) {
@@ -227,12 +245,6 @@ public struct ShotHistoryBrowserView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
-            
-            Color.clear
-                .frame(height: 40)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)

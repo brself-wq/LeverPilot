@@ -14,6 +14,7 @@ public struct ProfileHeroDossierView: View {
     let accentColor: Color
     let dose: Double
     let isOverridden: Bool
+    let viewport: ViewportRegime?
     let onSummary: () -> Void
     let onCustomize: () -> Void
     let onArm: () -> Void
@@ -24,6 +25,7 @@ public struct ProfileHeroDossierView: View {
         accentColor: Color,
         dose: Double = 18.0,
         isOverridden: Bool = false,
+        viewport: ViewportRegime? = nil,
         onSummary: @escaping () -> Void,
         onCustomize: @escaping () -> Void,
         onArm: @escaping () -> Void,
@@ -33,6 +35,7 @@ public struct ProfileHeroDossierView: View {
         self.accentColor = accentColor
         self.dose = dose
         self.isOverridden = isOverridden
+        self.viewport = viewport
         self.onSummary = onSummary
         self.onCustomize = onCustomize
         self.onArm = onArm
@@ -41,62 +44,28 @@ public struct ProfileHeroDossierView: View {
     
     public var body: some View {
         GeometryReader { geo in
-            let artworkSize = max(130.0, min(220.0, geo.size.height - 150.0))
+            let activeViewport = viewport ?? ViewportRegime(size: geo.size)
+            let isCompactWidth = activeViewport.isCompactWidth
+            let isCompactHeight = activeViewport.isCompactHeight
+            let cardPadding = activeViewport.isCompact
+                ? Theme.Brew.cardPaddingCompact
+                : Theme.Brew.cardPaddingRegular
             
-            ZStack {
-                // LAYER 1: Interactive Tactile Artwork Jacket (Tap-to-Arm)
-                Button(action: onArm) {
-                    artworkJacket(size: artworkSize)
-                }
-                .buttonStyle(TactileArtworkButtonStyle(accentColor: accentColor, cornerRadius: 16))
-                
-                // LAYER 2: Interactive Content (Title Header & Specs Bar)
-                VStack {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(profile.name)
-                                .font(.system(size: 26, weight: .black))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            
-                            Text("by \(profile.author)")
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(.secondary)
-                            
-                            if let description = profile.display?.shortDescription ?? profile.display?.description,
-                               !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                                Text(description)
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(2)
-                                    .frame(maxWidth: 380, alignment: .leading)
-                            }
-                        }
-                        
-                        Spacer()
-                    }
-                    
-                    Spacer()
-                    
-                    // Bottom: Specs (Left) & Pure Capsule Bordered Actions (Right)
-                    HStack(alignment: .bottom, spacing: 12) {
-                        specCard(icon: "cup.and.saucer.fill", title: "Dose", val: String(format: "%.1fg", dose))
-                        specCard(icon: "scalemass.fill", title: "Final Weight", val: String(format: "%.1fg", profile.finalWeight))
-                        specCard(icon: "thermometer.medium", title: "Temperature", val: String(format: "%.0f°C", profile.temperature))
-                        
-                        Spacer()
-                        
-                        // Action Rail (Pure Apple Capsule Pills across Mac & iOS)
-                        actionRail
-                    }
+            Group {
+                if isCompactWidth {
+                    narrowCardLayout(cardSize: geo.size, padding: cardPadding)
+                } else if isCompactHeight {
+                    compactHeightWideCardLayout(cardSize: geo.size, padding: cardPadding)
+                } else {
+                    goldStandardCardLayout(cardSize: geo.size, padding: cardPadding)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 1040, maxHeight: .infinity)
+            .padding(cardPadding)
+            .frame(maxWidth: Theme.Brew.cardMaxWidth, maxHeight: .infinity)
             .background(Color.appCard)
-            .cornerRadius(18)
+            .cornerRadius(Theme.Layout.heroRadius)
             .overlay(
-                RoundedRectangle(cornerRadius: 18)
+                RoundedRectangle(cornerRadius: Theme.Layout.heroRadius)
                     .stroke(Color.white.opacity(0.08), lineWidth: 1)
             )
             // macOS: Trackpad Active-Touch Horizontal Flick Monitor (No Momentum)
@@ -124,29 +93,235 @@ public struct ProfileHeroDossierView: View {
             )
             #endif
         }
-        .frame(maxWidth: 1040, minHeight: 280, idealHeight: 380)
+        .frame(
+            maxWidth: Theme.Brew.cardMaxWidth,
+            minHeight: (viewport?.isCompact ?? false) ? 0 : Theme.Brew.cardMinHeightRegular,
+            idealHeight: (viewport?.isCompact ?? false) ? nil : Theme.Brew.cardIdealHeightRegular
+        )
     }
     
-    // MARK: - Vertically Stacked Right Action Rail (Capsule Shapes)
+    // MARK: - Layout 1: Gold Standard (IPAD-FULL / MAC-FULL / IPAD-PORTRAIT)
     
-    private var actionRail: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            // 1. Summary Button (Inspection)
+    private func goldStandardCardLayout(cardSize: CGSize, padding: CGFloat) -> some View {
+        let artworkSize = max(
+            Theme.Brew.artworkMinRegular,
+            min(Theme.Brew.artworkMaxRegular, cardSize.height - 150.0)
+        )
+        // Guarantees title/description never crosses into the centered artwork zone
+        let leadingTextMaxWidth = max(160.0, ((cardSize.width - artworkSize) / 2.0) - padding - 16.0)
+        
+        return ZStack {
+            // LAYER 1: Interactive Tactile Artwork Jacket (Tap-to-Arm)
+            Button(action: onArm) {
+                artworkJacket(size: artworkSize)
+            }
+            .buttonStyle(TactileArtworkButtonStyle(accentColor: accentColor, cornerRadius: 16))
+            
+            // LAYER 2: Interactive Content (Title Header & Specs Bar)
+            VStack {
+                HStack(alignment: .top) {
+                    titleBlock(
+                        titleSize: 26,
+                        authorSize: 13,
+                        showDescription: true,
+                        maxWidth: min(380.0, leadingTextMaxWidth)
+                    )
+                    Spacer()
+                }
+                
+                Spacer()
+                
+                HStack(alignment: .bottom, spacing: 12) {
+                    specCardsRow(isCompact: false)
+                    Spacer()
+                    actionRail(isCompact: false)
+                }
+            }
+        }
+    }
+    
+    // MARK: - Layout 2: Compact Height + Wide (iPhone Landscape & Wide-Short Letterbox)
+    
+    @ViewBuilder
+    private func compactHeightWideCardLayout(cardSize: CGSize, padding: CGFloat) -> some View {
+        let innerHeight = max(120.0, cardSize.height - (padding * 2))
+        let innerWidth = max(320.0, cardSize.width - (padding * 2))
+        let maxArtworkByWidth = innerWidth - (Theme.Brew.compactHeightSideReserve * 2.0)
+        
+        if maxArtworkByWidth >= Theme.Brew.artworkMinCompactHeight {
+            let artworkSize = max(
+                Theme.Brew.artworkMinCompactHeight,
+                min(
+                    Theme.Brew.artworkMaxCompactHeight,
+                    min(innerHeight - 8.0, maxArtworkByWidth)
+                )
+            )
+            let leadingTextMaxWidth = max(140.0, ((innerWidth - artworkSize) / 2.0) - 12.0)
+            
+            ZStack {
+                // LAYER 1: Dead-center Tactile Artwork Jacket (Tap-to-Arm)
+                Button(action: onArm) {
+                    artworkJacket(size: artworkSize)
+                }
+                .buttonStyle(TactileArtworkButtonStyle(accentColor: accentColor, cornerRadius: artworkSize < 115 ? 12 : 16))
+                
+                // LAYER 2: Symmetric Framing (Title Top-Left, Chips Bottom-Left, Actions Bottom-Right)
+                VStack {
+                    HStack(alignment: .top) {
+                        titleBlock(
+                            titleSize: 22,
+                            authorSize: 12,
+                            showDescription: false,
+                            maxWidth: leadingTextMaxWidth
+                        )
+                        Spacer()
+                    }
+                    
+                    Spacer()
+                    
+                    HStack(alignment: .bottom, spacing: 10) {
+                        specCardsRow(isCompact: true)
+                        Spacer()
+                        actionRail(isCompact: true)
+                    }
+                }
+            }
+        } else {
+            // Extreme tight letterbox fallback (600–625pt wide × <500pt tall): stack cleanly with zero collision
+            narrowCardLayout(cardSize: cardSize, padding: padding)
+        }
+    }
+    
+    // MARK: - Layout 3: Narrow Width (< 600pt — 30–50% iPad Companion)
+    
+    private func narrowCardLayout(cardSize: CGSize, padding: CGFloat) -> some View {
+        let innerWidth = max(220.0, cardSize.width - (padding * 2))
+        let innerHeight = max(180.0, cardSize.height - (padding * 2))
+        let useStackedFooter = innerWidth < Theme.Brew.narrowCardFooterStackThreshold
+        
+        let reservedChromeHeight: CGFloat = useStackedFooter ? 175.0 : 125.0
+        let artworkSize = max(
+            Theme.Brew.artworkMinCompactWidth,
+            min(
+                Theme.Brew.artworkMaxCompactWidth,
+                min(innerWidth * 0.46, innerHeight - reservedChromeHeight)
+            )
+        )
+        
+        return VStack(spacing: 10) {
+            // Top: Title & Author (Full width, zero collision)
+            HStack {
+                titleBlock(
+                    titleSize: 22,
+                    authorSize: 12,
+                    showDescription: false,
+                    maxWidth: nil
+                )
+                Spacer(minLength: 0)
+            }
+            
+            Spacer(minLength: 4)
+            
+            // Middle: Centered Tactile Artwork
+            Button(action: onArm) {
+                artworkJacket(size: artworkSize)
+            }
+            .buttonStyle(TactileArtworkButtonStyle(accentColor: accentColor, cornerRadius: 14))
+            
+            Spacer(minLength: 4)
+            
+            // Bottom: Chips + Actions (Stacked cleanly below 460pt inner width)
+            if useStackedFooter {
+                VStack(spacing: 8) {
+                    specCardsRow(isCompact: true, equalWidth: true)
+                    narrowHorizontalActionRail
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: 10) {
+                    specCardsRow(isCompact: true)
+                    Spacer(minLength: 4)
+                    actionRail(isCompact: true)
+                }
+            }
+        }
+    }
+    
+    // MARK: - Shared Card Components
+    
+    private func titleBlock(
+        titleSize: CGFloat,
+        authorSize: CGFloat,
+        showDescription: Bool,
+        maxWidth: CGFloat?
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(profile.name)
+                .font(.system(size: titleSize, weight: .black))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+            
+            Text("by \(profile.author)")
+                .font(.system(size: authorSize, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            
+            if showDescription,
+               let description = profile.display?.shortDescription ?? profile.display?.description,
+               !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(description)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .frame(maxWidth: maxWidth, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: maxWidth, alignment: .leading)
+    }
+    
+    private func specCardsRow(isCompact: Bool, equalWidth: Bool = false) -> some View {
+        HStack(spacing: isCompact ? 6 : 12) {
+            specCard(
+                icon: "cup.and.saucer.fill",
+                title: "Dose",
+                val: String(format: "%.1fg", dose),
+                isCompact: isCompact,
+                equalWidth: equalWidth
+            )
+            specCard(
+                icon: "scalemass.fill",
+                title: isCompact ? "Yield" : "Final Weight",
+                val: String(format: "%.1fg", profile.finalWeight),
+                isCompact: isCompact,
+                equalWidth: equalWidth
+            )
+            specCard(
+                icon: "thermometer.medium",
+                title: isCompact ? "Temp" : "Temperature",
+                val: String(format: "%.0f°C", profile.temperature),
+                isCompact: isCompact,
+                equalWidth: equalWidth
+            )
+        }
+    }
+    
+    private func actionRail(isCompact: Bool) -> some View {
+        VStack(alignment: .trailing, spacing: isCompact ? 6 : 8) {
             Button(action: onSummary) {
                 HStack(spacing: 6) {
                     Image(systemName: "list.bullet.rectangle")
                     Text("Summary")
                 }
                 .font(.system(size: 11, weight: .bold))
-                .frame(minWidth: 92, alignment: .leading)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
+                .frame(minWidth: isCompact ? 82 : 92, alignment: .leading)
+                .padding(.horizontal, isCompact ? 4 : 6)
+                .padding(.vertical, isCompact ? 2 : 3)
             }
             .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule) // <--- Forces pure capsule on macOS & iOS
+            .buttonBorderShape(.capsule)
             .tint(.white.opacity(0.85))
             
-            // 2. Configure Button (Tuning / Overrides)
             Button(action: onCustomize) {
                 HStack(spacing: 6) {
                     Image(systemName: "slider.horizontal.3")
@@ -160,20 +335,59 @@ public struct ProfileHeroDossierView: View {
                     }
                 }
                 .font(.system(size: 11, weight: .bold))
-                .frame(minWidth: 92, alignment: .leading)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
+                .frame(minWidth: isCompact ? 82 : 92, alignment: .leading)
+                .padding(.horizontal, isCompact ? 4 : 6)
+                .padding(.vertical, isCompact ? 2 : 3)
             }
             .buttonStyle(.bordered)
-            .buttonBorderShape(.capsule) // <--- Forces pure capsule on macOS & iOS
+            .buttonBorderShape(.capsule)
             .tint(.white.opacity(0.85))
         }
     }
     
-    // MARK: - Subviews & Styling
+    private var narrowHorizontalActionRail: some View {
+        HStack(spacing: 8) {
+            Button(action: onSummary) {
+                HStack(spacing: 6) {
+                    Image(systemName: "list.bullet.rectangle")
+                    Text("Summary")
+                }
+                .font(.system(size: 11, weight: .bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 3)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(.white.opacity(0.85))
+            
+            Button(action: onCustomize) {
+                HStack(spacing: 6) {
+                    Image(systemName: "slider.horizontal.3")
+                    Text("Configure")
+                    
+                    if isOverridden {
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: 5, height: 5)
+                            .shadow(color: .white.opacity(0.6), radius: 2)
+                    }
+                }
+                .font(.system(size: 11, weight: .bold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 3)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .tint(.white.opacity(0.85))
+        }
+    }
+    
+    // MARK: - Artwork & Spec Card Builders
     
     @ViewBuilder
     private func artworkJacket(size: CGFloat) -> some View {
+        let cornerRadius: CGFloat = size < 115 ? 12 : 16
+        
         ZStack {
             if let imagePath = profile.display?.image, !imagePath.isEmpty {
                 AsyncImage(url: URL(string: imagePath)) { phase in
@@ -184,23 +398,23 @@ public struct ProfileHeroDossierView: View {
                             .frame(width: size, height: size)
                             .clipped()
                     default:
-                        generativeBackdrop
+                        generativeBackdrop(size: size)
                     }
                 }
             } else {
-                generativeBackdrop
+                generativeBackdrop(size: size)
             }
         }
         .frame(width: size, height: size)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(accentColor, lineWidth: 3)
+            RoundedRectangle(cornerRadius: cornerRadius)
+                .strokeBorder(accentColor, lineWidth: size < 115 ? 2.5 : 3)
         )
         .shadow(color: accentColor.opacity(0.18), radius: 12, y: 4)
     }
     
-    private var generativeBackdrop: some View {
+    private func generativeBackdrop(size: CGFloat) -> some View {
         ZStack {
             LinearGradient(
                 colors: [accentColor.opacity(0.85), Color(red: 0.1, green: 0.1, blue: 0.14)],
@@ -208,30 +422,40 @@ public struct ProfileHeroDossierView: View {
                 endPoint: .bottomTrailing
             )
             Image(systemName: "cup.and.heat.waves.fill")
-                .font(.system(size: 50))
+                .font(.system(size: max(28, size * 0.3)))
                 .foregroundStyle(Color.white.opacity(0.12))
         }
     }
     
-    private func specCard(icon: String, title: String, val: String) -> some View {
-        HStack(spacing: 8) {
+    private func specCard(
+        icon: String,
+        title: String,
+        val: String,
+        isCompact: Bool,
+        equalWidth: Bool = false
+    ) -> some View {
+        HStack(spacing: isCompact ? 6 : 8) {
             Image(systemName: icon)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: isCompact ? 11 : 12, weight: .semibold))
                 .foregroundStyle(.white.opacity(0.9))
             
             VStack(alignment: .leading, spacing: 1) {
                 Text(title.uppercased())
-                    .font(.system(size: 8, weight: .heavy, design: .monospaced))
+                    .font(.system(size: isCompact ? 7.5 : 8, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Text(val)
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .font(.system(size: isCompact ? 12 : 13, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.horizontal, isCompact ? 8 : 12)
+        .padding(.vertical, isCompact ? 6 : 8)
+        .frame(maxWidth: equalWidth ? .infinity : nil, alignment: .leading)
         .background(Color.white.opacity(0.06))
-        .cornerRadius(8)
+        .cornerRadius(Theme.Layout.cardRadius)
     }
 }
 
@@ -280,7 +504,6 @@ private struct MacTrackpadMonitorOverlay: NSViewRepresentable {
         private var hasTriggeredInCurrentTouch: Bool = false
         private var lastTriggerTime: Date = .distantPast
         
-        // Calibrated threshold matching iOS tactile drag resistance
         private let threshold: CGFloat = 48.0
         private let cooldownDuration: TimeInterval = 0.35
         
@@ -303,13 +526,10 @@ private struct MacTrackpadMonitorOverlay: NSViewRepresentable {
                     return event
                 }
                 
-                // CRITICAL: Reject all synthetic momentum inertia deltas.
-                // Swiping only registers while fingers are physically on the trackpad.
                 guard event.momentumPhase.isEmpty else {
                     return event
                 }
                 
-                // Only monitor when cursor is hovering over the card
                 let mouseLocation = window.mouseLocationOutsideOfEventStream
                 let localPoint = self.convert(mouseLocation, from: nil)
                 guard self.bounds.contains(localPoint) else {
@@ -328,8 +548,6 @@ private struct MacTrackpadMonitorOverlay: NSViewRepresentable {
                     self.accumulatedDeltaX += event.scrollingDeltaX
                     
                     if abs(self.accumulatedDeltaX) > self.threshold {
-                        // Two-finger flick left (deltaX < 0) advances forward (+1)
-                        // Two-finger flick right (deltaX > 0) steps backward (-1)
                         let direction = self.accumulatedDeltaX < 0 ? 1 : -1
                         self.onSwipe?(direction)
                         

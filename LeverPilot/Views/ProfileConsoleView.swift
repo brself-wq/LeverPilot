@@ -24,6 +24,7 @@ public struct ProfileConsoleView: View {
     let onArm: (Profile, Double, ShotRecord?) -> Void
     
     @AppStorage("lastSelectedProfileID") private var lastSelectedProfileID: String = ""
+    @AppStorage("debug.compactBrewDialMode") private var compactDialModeRaw: String = Theme.Brew.defaultCompactHeightDialMode.rawValue
     
     @State private var activeIndex: Int = 0
     @State private var knobRotation: Double = 0.0
@@ -62,6 +63,10 @@ public struct ProfileConsoleView: View {
         self._sessionDose = State(initialValue: settings.defaultDose)
     }
     
+    private var compactDialMode: CompactBrewDialMode {
+        CompactBrewDialMode(rawValue: compactDialModeRaw) ?? Theme.Brew.defaultCompactHeightDialMode
+    }
+    
     private var filteredProfiles: [Profile] {
         let query = searchFilter.trimmingCharacters(in: .whitespaces)
         if query.isEmpty { return profiles }
@@ -89,54 +94,76 @@ public struct ProfileConsoleView: View {
             if profiles.isEmpty {
                 emptyCatalogView
             } else {
-                VStack(spacing: 0) {
-                    // 1. Top Bar: Hardware/Debug (Left) vs Search/Count (Right)
-                    consoleTopBar
-                        .padding(.horizontal, 28)
-                        .padding(.top, 14)
+                GeometryReader { proxy in
+                    let viewport = ViewportRegime(size: proxy.size)
+                    let outerHPad = viewport.isCompact
+                        ? Theme.Brew.outerHorizontalPaddingCompact
+                        : Theme.Brew.outerHorizontalPaddingRegular
+                    let showDial = !viewport.isCompactHeight || compactDialMode == .scaled
+                    let dialScale: CGFloat = viewport.isCompactHeight
+                        ? Theme.Brew.compactHeightDialScale
+                        : (viewport.isCompactWidth ? Theme.Brew.compactWidthDialScale : 1.0)
                     
-                    Spacer(minLength: 12)
-                    
-                    // 2. Centered Hero Dossier (Renders the in-memory session copy)
-                    if let profile = sessionProfile {
-                        ProfileHeroDossierView(
-                            profile: profile,
-                            accentColor: accentColor,
-                            dose: sessionDose,
-                            isOverridden: profileStore.hasOverride(for: profile.id),
-                            onSummary: {
-                                isShowingSummarySheet = true
-                            },
-                            onCustomize: {
-                                isShowingOverridesSheet = true
-                            },
-                            onArm: handleCenterPush,
-                            onStepProfile: { delta in
-                                stepProfile(by: delta)
-                            }
-                        )
-                        .padding(.horizontal, 28)
-                        .transition(.opacity)
-                        .id(profile.id)
-                    } else {
-                        noSearchResultsView
-                            .frame(maxWidth: 1040, minHeight: 380)
-                            .padding(.horizontal, 28)
+                    VStack(spacing: 0) {
+                        // 1. Top Bar: Hardware/Debug (Left) vs Optional Search/Count (Right)
+                        consoleTopBar(viewport: viewport)
+                            .avoidingWindowControls()
+                            .padding(.horizontal, outerHPad)
+                            .padding(.top, viewport.isCompact ? 8 : 14)
+                        
+                        Spacer(minLength: viewport.isCompact ? 6 : 12)
+                        
+                        // 2. Centered Hero Dossier (Renders the in-memory session copy)
+                        if let profile = sessionProfile {
+                            ProfileHeroDossierView(
+                                profile: profile,
+                                accentColor: accentColor,
+                                dose: sessionDose,
+                                isOverridden: profileStore.hasOverride(for: profile.id),
+                                viewport: viewport,
+                                onSummary: {
+                                    isShowingSummarySheet = true
+                                },
+                                onCustomize: {
+                                    isShowingOverridesSheet = true
+                                },
+                                onArm: handleCenterPush,
+                                onStepProfile: { delta in
+                                    stepProfile(by: delta)
+                                }
+                            )
+                            .padding(.horizontal, outerHPad)
+                            .transition(.opacity)
+                            .id(profile.id)
+                        } else {
+                            noSearchResultsView
+                                .frame(
+                                    maxWidth: Theme.Brew.cardMaxWidth,
+                                    minHeight: viewport.isCompact ? 180 : 380
+                                )
+                                .padding(.horizontal, outerHPad)
+                        }
+                        
+                        if showDial {
+                            Spacer(minLength: viewport.isCompact ? 6 : 16)
+                            
+                            // 3. Hardware Rotary Encoder Deck
+                            RotaryEncoderDeck(
+                                knobAngle: knobRotation,
+                                accentColor: accentColor,
+                                isDisabled: sessionProfile == nil,
+                                scale: dialScale,
+                                onTurnLeft: { stepProfile(by: -1) },
+                                onTurnRight: { stepProfile(by: 1) },
+                                onPushCenter: handleCenterPush,
+                                onDragKnob: handleKnobDrag
+                            )
+                            .padding(.bottom, viewport.isCompact ? 8 : 22)
+                        } else {
+                            Spacer(minLength: 8)
+                        }
                     }
-                    
-                    Spacer(minLength: 16)
-                    
-                    // 3. Hardware Rotary Encoder Deck
-                    RotaryEncoderDeck(
-                        knobAngle: knobRotation,
-                        accentColor: accentColor,
-                        isDisabled: sessionProfile == nil,
-                        onTurnLeft: { stepProfile(by: -1) },
-                        onTurnRight: { stepProfile(by: 1) },
-                        onPushCenter: handleCenterPush,
-                        onDragKnob: handleKnobDrag
-                    )
-                    .padding(.bottom, 22)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             
@@ -272,59 +299,82 @@ public struct ProfileConsoleView: View {
     
     // MARK: - Top Console Bar
     
-    private var consoleTopBar: some View {
-        HStack(spacing: 12) {
-            QuickHardwareDockView(bleManager: bleManager)
-            
-            #if DEBUG
-            debugBenchMenu
-            #endif
-            
-            Spacer()
-            
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                
-                TextField("Search profile or author...", text: $searchFilter)
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 12))
-                    .frame(width: 200)
-                
-                if !searchFilter.isEmpty {
-                    Button(action: { searchFilter = "" }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Color.white.opacity(0.06))
-            .cornerRadius(8)
-            .overlay(
-                RoundedRectangle(cornerRadius: 8)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+    private func consoleTopBar(viewport: ViewportRegime) -> some View {
+        HStack(spacing: viewport.isCompact ? 8 : 12) {
+            QuickHardwareDockView(
+                bleManager: bleManager,
+                isCompact: viewport.isCompactWidth
             )
             
-            Text(String(format: "%02d / %02d", filteredProfiles.isEmpty ? 0 : activeIndex + 1, filteredProfiles.count))
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(.secondary)
+            #if DEBUG
+            debugBenchMenu(isCompact: viewport.isCompact)
+            #endif
+            
+            Spacer(minLength: 4)
+            
+            if viewport.shouldShowConsoleSearch {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    
+                    TextField("Search profile or author...", text: $searchFilter)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 12))
+                        .frame(minWidth: 120, idealWidth: 180, maxWidth: 200)
+                    
+                    if !searchFilter.isEmpty {
+                        Button(action: { searchFilter = "" }) {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.04))
-                .cornerRadius(8)
+                .background(Color.white.opacity(0.06))
+                .cornerRadius(Theme.Layout.cardRadius)
+                .overlay(
+                    RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
+                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                )
+            }
+            
+            if !viewport.isCompactWidth {
+                Text(String(format: "%02d / %02d", filteredProfiles.isEmpty ? 0 : activeIndex + 1, filteredProfiles.count))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.04))
+                    .cornerRadius(Theme.Layout.cardRadius)
+            }
         }
     }
     
     // MARK: - DEBUG Bench Menu
     
     #if DEBUG
-    private var debugBenchMenu: some View {
+    private func debugBenchMenu(isCompact: Bool) -> some View {
         Menu {
+            Section("Compact Height Dial Experiment") {
+                ForEach(CompactBrewDialMode.allCases, id: \.rawValue) { mode in
+                    Button {
+                        compactDialModeRaw = mode.rawValue
+                    } label: {
+                        HStack {
+                            Text(mode.displayName)
+                            if compactDialMode == mode {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+            
             Section("Telemetry Source Override") {
                 Button {
                     primedScenario = nil
@@ -351,17 +401,19 @@ public struct ProfileConsoleView: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: primedScenario != nil ? "bolt.horizontal.fill" : "ladybug.fill")
                     .font(.system(size: 9))
-                Text(primedScenario != nil ? "SIM: \(primedScenario!.id.prefix(8))" : "DEBUG")
-                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                if !isCompact || primedScenario != nil {
+                    Text(primedScenario != nil ? "SIM: \(primedScenario!.id.prefix(6))" : "DEBUG")
+                        .font(.system(size: 9, weight: .black, design: .monospaced))
+                }
             }
             .foregroundStyle(primedScenario != nil ? .cyan : .orange)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, isCompact && primedScenario == nil ? 7 : 8)
             .padding(.vertical, 5)
             .background((primedScenario != nil ? Color.cyan : Color.orange).opacity(0.15))
-            .cornerRadius(6)
+            .cornerRadius(Theme.Layout.controlRadius)
         }
     }
     #endif
@@ -433,7 +485,7 @@ public struct ProfileConsoleView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appCard)
-        .cornerRadius(16)
+        .cornerRadius(Theme.Layout.heroRadius)
     }
     
     private var emptyCatalogView: some View {

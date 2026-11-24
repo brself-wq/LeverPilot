@@ -46,20 +46,45 @@ struct LeverPilotApp: App {
     }
     
     var body: some Scene {
+        #if os(macOS)
         WindowGroup {
+            rootShellView
+                .frame(
+                    minWidth: Theme.Responsive.macMinWindowSize.width,
+                    minHeight: Theme.Responsive.macMinWindowSize.height
+                )
+        }
+        .defaultSize(
+            width: Theme.Responsive.macDefaultWindowSize.width,
+            height: Theme.Responsive.macDefaultWindowSize.height
+        )
+        .windowResizability(.contentMinSize)
+        #else
+        WindowGroup {
+            rootShellView
+        }
+        #endif
+    }
+    
+    private var rootShellView: some View {
+        GeometryReader { proxy in
+            let viewport = ViewportRegime(size: proxy.size)
+            
             ZStack {
                 // 1. BASE LAYER: Active Workspace
                 workspaceLayer
                     .transition(.opacity)
                 
-                // 2. UNIVERSAL BOTTOM-LEFT HAMBURGER MENU
-                VStack {
-                    Spacer()
-                    HStack {
-                        universalHamburgerMenu
-                            .padding(.leading, 28)
-                            .padding(.bottom, 22)
+                // 2. BREW BOTTOM-LEFT HAMBURGER MENU (History & Settings host it in their top-leading bar)
+                if currentDestination == .brew {
+                    VStack {
                         Spacer()
+                        HStack {
+                            universalHamburgerMenu
+                                .padding(.leading, viewport.isCompact ? Theme.Brew.outerHorizontalPaddingCompact : Theme.Brew.outerHorizontalPaddingRegular)
+                                .padding(.bottom, viewport.isCompact ? 10 : 22)
+                            Spacer()
+                        }
                     }
                 }
                 
@@ -72,24 +97,25 @@ struct LeverPilotApp: App {
                 // 5. POST-SHOT LAYER: Full-Screen Shot Record / Shot History
                 postShotReviewOverlay
             }
-            .preferredColorScheme(.dark)
-            .modifier(
-                AppLifecycleModifier(
-                    scenePhase: scenePhase,
-                    settingsStore: settingsStore,
-                    isBrewingActive: activeExtractionProfile != nil && (coordinator.state == .armed || coordinator.state == .extracting),
-                    onSceneActive: {
-                        syncMeticulousServer()
-                    },
-                    onSceneBackground: {
-                        Task { await MeticulousServer.shared.stop() }
-                    },
-                    onServerSettingsChanged: {
-                        syncMeticulousServer()
-                    }
-                )
-            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .preferredColorScheme(.dark)
+        .modifier(
+            AppLifecycleModifier(
+                scenePhase: scenePhase,
+                settingsStore: settingsStore,
+                isBrewingActive: activeExtractionProfile != nil && (coordinator.state == .armed || coordinator.state == .extracting),
+                onSceneActive: {
+                    syncMeticulousServer()
+                },
+                onSceneBackground: {
+                    Task { await MeticulousServer.shared.stop() }
+                },
+                onServerSettingsChanged: {
+                    syncMeticulousServer()
+                }
+            )
+        )
     }
     
     // MARK: - Workspace Routing
@@ -101,7 +127,7 @@ struct LeverPilotApp: App {
             case .brew:
                 ProfileConsoleView(
                     profiles: profileStore.profiles,
-                    profileStore: profileStore, // <--- Add this
+                    profileStore: profileStore,
                     bleManager: bleManager,
                     shotRecordStore: shotRecordStore,
                     settings: settingsStore,
@@ -110,9 +136,13 @@ struct LeverPilotApp: App {
                     }
                 )
             case .history:
-                ShotHistoryBrowserView(shotRecordStore: shotRecordStore)
+                ShotHistoryBrowserView(shotRecordStore: shotRecordStore) {
+                    universalHamburgerMenu
+                }
             case .settings:
-                SettingsView(settings: settingsStore)
+                SettingsView(settings: settingsStore) {
+                    universalHamburgerMenu
+                }
             }
         }
     }

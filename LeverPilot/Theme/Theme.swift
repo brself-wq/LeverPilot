@@ -55,6 +55,104 @@ public enum Theme {
         public static let podRadius: CGFloat = 12
         public static let heroRadius: CGFloat = 18
     }
+    
+    // MARK: - Responsive Breakpoints & Window Guardrails
+    public enum Responsive {
+        /// Width below which 2-column layouts collapse & compact headers engage (30–50% iPad companion, narrow Mac)
+        public static let compactWidthThreshold: CGFloat = 600
+        /// Height below which cockpit screens budget tightly (iPhone Landscape ~340–393pt, short floating windows)
+        public static let compactHeightThreshold: CGFloat = 500
+        /// Width below which wide search fields collapse or hide to protect top-bar status pills
+        public static let compactSearchWidthThreshold: CGFloat = 720
+        /// macOS desktop default window size (matches 11" iPad Full Gold Standard)
+        public static let macDefaultWindowSize = CGSize(width: 1180, height: 820)
+        /// macOS desktop minimum envelope (prevents crushing views or overhanging Playback's 800×600 sheet)
+        public static let macMinWindowSize = CGSize(width: 900, height: 640)
+    }
+    
+    // MARK: - Brew Console Metrics
+    public enum Brew {
+        public static let outerHorizontalPaddingRegular: CGFloat = 28
+        public static let outerHorizontalPaddingCompact: CGFloat = 14
+        public static let cardMaxWidth: CGFloat = 1040
+        public static let cardMinHeightRegular: CGFloat = 280
+        public static let cardIdealHeightRegular: CGFloat = 380
+        public static let cardPaddingRegular: CGFloat = 24
+        public static let cardPaddingCompact: CGFloat = 14
+        
+        public static let artworkMinRegular: CGFloat = 130
+        public static let artworkMaxRegular: CGFloat = 220
+        public static let artworkMinCompactHeight: CGFloat = 84
+        public static let artworkMaxCompactHeight: CGFloat = 160
+        public static let artworkMinCompactWidth: CGFloat = 96
+        public static let artworkMaxCompactWidth: CGFloat = 170
+        
+        /// Horizontal clearance needed beside centered artwork for 3 compact spec chips
+        public static let compactHeightSideReserve: CGFloat = 242
+        
+        /// Card inner width below which stat chips and action buttons stack into two rows
+        public static let narrowCardFooterStackThreshold: CGFloat = 460
+        
+        /// Dial scaling for compact-height experiment
+        public static let compactHeightDialScale: CGFloat = 0.68
+        public static let compactWidthDialScale: CGFloat = 0.85
+        public static let defaultCompactHeightDialMode: CompactBrewDialMode = .scaled
+    }
+}
+
+// MARK: - Available-Space Regime Classifier
+
+public struct ViewportRegime: Sendable, Equatable {
+    public let size: CGSize
+    
+    public init(size: CGSize) {
+        self.size = size
+    }
+    
+    public var isCompactWidth: Bool {
+        size.width < Theme.Responsive.compactWidthThreshold
+    }
+    
+    public var isCompactHeight: Bool {
+        size.height < Theme.Responsive.compactHeightThreshold
+    }
+    
+    public var isCompact: Bool {
+        isCompactWidth || isCompactHeight
+    }
+    
+    public var shouldShowConsoleSearch: Bool {
+        !isCompact && size.width >= Theme.Responsive.compactSearchWidthThreshold
+    }
+}
+
+// MARK: - Brew Compact-Height Dial Experiment
+
+public enum CompactBrewDialMode: String, CaseIterable, Sendable {
+    case scaled = "scaled"
+    case hidden = "hidden"
+    
+    public var displayName: String {
+        switch self {
+        case .scaled: return "Compact Dial (Scaled)"
+        case .hidden: return "Hidden (Swipe + Tap Art)"
+        }
+    }
+}
+
+// MARK: - Platform Chrome Helpers
+
+extension View {
+    /// Shifts top-bar containers horizontally past iPadOS 26+ floating window controls (`•••`)
+    /// and reduces available width to fit (`sizeToFit: true`). Zero effect when controls are absent.
+    @ViewBuilder
+    public func avoidingWindowControls() -> some View {
+        if #available(iOS 26.0, macOS 26.0, *) {
+            self.containerCornerOffset(.horizontal, sizeToFit: true)
+        } else {
+            self
+        }
+    }
 }
 
 // MARK: - Global Ergonomic Extensions

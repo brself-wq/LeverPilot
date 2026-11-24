@@ -8,11 +8,21 @@ import SwiftUI
 public struct SettingsView: View {
     @Bindable var settings: SettingsStore
     @ObservedObject private var transponder = MeticulousTransponder.shared
+    private let navigationMenu: AnyView?
     
     @State private var showResetConfirmation: Bool = false
     
     public init(settings: SettingsStore) {
         self.settings = settings
+        self.navigationMenu = nil
+    }
+    
+    public init<MenuContent: View>(
+        settings: SettingsStore,
+        @ViewBuilder navigationMenu: () -> MenuContent
+    ) {
+        self.settings = settings
+        self.navigationMenu = AnyView(navigationMenu())
     }
     
     public var body: some View {
@@ -23,6 +33,7 @@ public struct SettingsView: View {
             VStack(spacing: 0) {
                 // Header Bar
                 headerBar
+                    .avoidingWindowControls()
                     .padding(.horizontal, 28)
                     .padding(.top, 14)
                     .padding(.bottom, 12)
@@ -93,7 +104,11 @@ public struct SettingsView: View {
     // MARK: - Header
     
     private var headerBar: some View {
-        HStack {
+        HStack(spacing: 14) {
+            if let navigationMenu {
+                navigationMenu
+            }
+            
             VStack(alignment: .leading, spacing: 2) {
                 Text("Settings")
                     .font(.title3.weight(.black))
@@ -101,9 +116,10 @@ public struct SettingsView: View {
                 Text("Workflow defaults, sensor watchdogs, and machine interfaces")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             
-            Spacer()
+            Spacer(minLength: 8)
             
             Button {
                 showResetConfirmation = true
@@ -116,6 +132,7 @@ public struct SettingsView: View {
             }
             .buttonStyle(.bordered)
             .tint(.secondary)
+            .fixedSize()
         }
     }
     
