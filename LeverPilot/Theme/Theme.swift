@@ -120,6 +120,20 @@ public enum Theme {
         /// Height below which LeftCockpitView tightens when Replay's bottom bar is active (iPhone Landscape)
         public static let compactTelemetryHeightThreshold: CGFloat = 440
     }
+    
+    // MARK: - Settings Metrics
+    public enum Settings {
+        public static let twoColumnMinWidth: CGFloat = 700
+        public static let compactPaddingWidthThreshold: CGFloat = 840
+        public static let headerHorizontalPaddingRegular: CGFloat = 28
+        public static let headerHorizontalPaddingCompact: CGFloat = 16
+        public static let outerPaddingRegular: CGFloat = 24
+        public static let outerPaddingCompact: CGFloat = 16
+        public static let cardPaddingRegular: CGFloat = 16
+        public static let cardPaddingCompact: CGFloat = 12
+        public static let stepperButtonRegular: CGFloat = 36
+        public static let stepperButtonCompact: CGFloat = 32
+    }
 }
 
 // MARK: - Available-Space Regime Classifier

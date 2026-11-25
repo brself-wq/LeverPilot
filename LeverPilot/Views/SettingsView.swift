@@ -30,30 +30,37 @@ public struct SettingsView: View {
             Color.appCanvas
                 .ignoresSafeArea()
             
-            VStack(spacing: 0) {
-                // Header Bar
-                headerBar
-                    .avoidingWindowControls()
-                    .padding(.horizontal, 28)
-                    .padding(.top, 14)
-                    .padding(.bottom, 12)
+            GeometryReader { proxy in
+                let viewport = ViewportRegime(size: proxy.size)
+                let isWide = proxy.size.width >= Theme.Settings.twoColumnMinWidth
+                let isCompactSpacing = proxy.size.width < Theme.Settings.compactPaddingWidthThreshold || viewport.isCompactHeight
+                let headerHPad = isCompactSpacing
+                    ? Theme.Settings.headerHorizontalPaddingCompact
+                    : Theme.Settings.headerHorizontalPaddingRegular
+                let outerPad = isCompactSpacing
+                    ? Theme.Settings.outerPaddingCompact
+                    : Theme.Settings.outerPaddingRegular
                 
-                Divider().background(Theme.Border.subtle)
-                
-                // Responsive Canvas (GeometryReader monitors Split View width changes)
-                GeometryReader { proxy in
-                    let isWide = proxy.size.width >= 700
+                VStack(spacing: 0) {
+                    // Header Bar
+                    headerBar
+                        .avoidingWindowControls()
+                        .padding(.horizontal, headerHPad)
+                        .padding(.top, viewport.isCompactHeight ? 8 : 14)
+                        .padding(.bottom, viewport.isCompactHeight ? 8 : 12)
+                    
+                    Divider().background(Theme.Border.subtle)
                     
                     ScrollView {
                         Group {
                             if isWide {
-                                twoColumnLayout
+                                twoColumnLayout(isCompactSpacing: isCompactSpacing)
                             } else {
-                                singleColumnLayout
+                                singleColumnLayout(isCompactSpacing: isCompactSpacing)
                             }
                         }
-                        .padding(24)
-                        .padding(.bottom, 40)
+                        .padding(outerPad)
+                        .padding(.bottom, viewport.isCompactHeight ? 20 : 40)
                     }
                 }
             }
@@ -72,32 +79,32 @@ public struct SettingsView: View {
     
     // MARK: - Responsive Layout Structures
     
-    /// Wide Canvas: 2-column dashboard (Full iPad Landscape / Mac Ground Station)
-    private var twoColumnLayout: some View {
-        HStack(alignment: .top, spacing: 16) {
+    /// Wide Canvas: 2-column dashboard (Full/Min iPad, iPhone Landscape, Mac)
+    private func twoColumnLayout(isCompactSpacing: Bool) -> some View {
+        HStack(alignment: .top, spacing: isCompactSpacing ? 12 : 16) {
             // LEFT COLUMN: Extraction Mechanics
-            VStack(spacing: 16) {
-                doseSection
-                startStopSection
+            VStack(spacing: isCompactSpacing ? 12 : 16) {
+                doseSection(isCompactSpacing: isCompactSpacing)
+                startStopSection(isCompactSpacing: isCompactSpacing)
             }
             
             // RIGHT COLUMN: Connectivity & Hardware
-            VStack(spacing: 16) {
-                cloudSyncSection
-                displaySection
-                networkSection
+            VStack(spacing: isCompactSpacing ? 12 : 16) {
+                cloudSyncSection(isCompactSpacing: isCompactSpacing)
+                displaySection(isCompactSpacing: isCompactSpacing)
+                networkSection(isCompactSpacing: isCompactSpacing)
             }
         }
     }
     
-    /// Narrow Canvas: 1-column priority waterfall (iPhone / iPad Split View / Stage Manager)
-    private var singleColumnLayout: some View {
-        VStack(spacing: 16) {
-            doseSection
-            cloudSyncSection
-            displaySection
-            networkSection
-            startStopSection
+    /// Narrow Canvas: 1-column fallback (< 700pt)
+    private func singleColumnLayout(isCompactSpacing: Bool) -> some View {
+        VStack(spacing: isCompactSpacing ? 12 : 16) {
+            doseSection(isCompactSpacing: isCompactSpacing)
+            cloudSyncSection(isCompactSpacing: isCompactSpacing)
+            displaySection(isCompactSpacing: isCompactSpacing)
+            networkSection(isCompactSpacing: isCompactSpacing)
+            startStopSection(isCompactSpacing: isCompactSpacing)
         }
     }
     
@@ -109,15 +116,9 @@ public struct SettingsView: View {
                 navigationMenu
             }
             
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Settings")
-                    .font(.title3.weight(.black))
-                    .foregroundStyle(.white)
-                Text("Workflow defaults, sensor watchdogs, and machine interfaces")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            Text("Settings")
+                .font(.title3.weight(.black))
+                .foregroundStyle(.white)
             
             Spacer(minLength: 8)
             
@@ -138,8 +139,10 @@ public struct SettingsView: View {
     
     // MARK: - Section: Dose (#1)
     
-    private var doseSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func doseSection(isCompactSpacing: Bool) -> some View {
+        let cardPad = isCompactSpacing ? Theme.Settings.cardPaddingCompact : Theme.Settings.cardPaddingRegular
+        
+        return VStack(alignment: .leading, spacing: isCompactSpacing ? 10 : 12) {
             sectionHeader(title: "DOSE", subtitle: "Default dry coffee weight across recipes")
             
             stepperRow(
@@ -148,11 +151,12 @@ public struct SettingsView: View {
                 subtitle: "Ground coffee weight in portafilter",
                 valueString: String(format: "%.1f", settings.defaultDose),
                 unit: "g",
+                isCompactSpacing: isCompactSpacing,
                 onDecrement: { settings.defaultDose = max(7.0, (settings.defaultDose - 0.5 * 10).rounded() / 10) },
                 onIncrement: { settings.defaultDose = min(30.0, (settings.defaultDose + 0.5 * 10).rounded() / 10) }
             )
         }
-        .padding(16)
+        .padding(cardPad)
         .background(Color.appCard)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
@@ -163,14 +167,16 @@ public struct SettingsView: View {
     
     // MARK: - Section: Cloud Sync (#2)
     
-    private var cloudSyncSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func cloudSyncSection(isCompactSpacing: Bool) -> some View {
+        let cardPad = isCompactSpacing ? Theme.Settings.cardPaddingCompact : Theme.Settings.cardPaddingRegular
+        
+        return VStack(alignment: .leading, spacing: isCompactSpacing ? 10 : 12) {
             HStack {
                 sectionHeader(
                     title: "CLOUD SYNC",
                     subtitle: "Ubiquitous archive storage across devices"
                 )
-                Spacer()
+                Spacer(minLength: 6)
                 
                 statusCapsule(
                     text: cloudStatusText,
@@ -187,7 +193,7 @@ public struct SettingsView: View {
                 )
             }
         }
-        .padding(16)
+        .padding(cardPad)
         .background(Color.appCard)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
@@ -208,8 +214,10 @@ public struct SettingsView: View {
     
     // MARK: - Section: Display (#3)
     
-    private var displaySection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func displaySection(isCompactSpacing: Bool) -> some View {
+        let cardPad = isCompactSpacing ? Theme.Settings.cardPaddingCompact : Theme.Settings.cardPaddingRegular
+        
+        return VStack(alignment: .leading, spacing: isCompactSpacing ? 10 : 12) {
             sectionHeader(title: "DISPLAY", subtitle: "Screen power and display sleep management")
             
             toggleRow(
@@ -219,7 +227,7 @@ public struct SettingsView: View {
                 isOn: $settings.keepDisplayAwake
             )
         }
-        .padding(16)
+        .padding(cardPad)
         .background(Color.appCard)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
@@ -230,14 +238,16 @@ public struct SettingsView: View {
     
     // MARK: - Section: Meticulous Server (#4)
     
-    private var networkSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func networkSection(isCompactSpacing: Bool) -> some View {
+        let cardPad = isCompactSpacing ? Theme.Settings.cardPaddingCompact : Theme.Settings.cardPaddingRegular
+        
+        return VStack(alignment: .leading, spacing: isCompactSpacing ? 10 : 12) {
             HStack {
                 sectionHeader(
                     title: "METICULOUS SERVER",
                     subtitle: "Local loopback emulating the Meticulous API"
                 )
-                Spacer()
+                Spacer(minLength: 6)
                 
                 statusCapsule(
                     text: serverStatusText,
@@ -259,6 +269,7 @@ public struct SettingsView: View {
                     subtitle: "TCP port serving REST endpoints and Socket.IO presence",
                     valueString: "\(settings.meticulousPort)",
                     unit: nil,
+                    isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.meticulousPort = max(1024, settings.meticulousPort - 1) },
                     onIncrement: { settings.meticulousPort = min(65535, settings.meticulousPort + 1) }
                 )
@@ -275,7 +286,7 @@ public struct SettingsView: View {
                 .disabled(!settings.enableMeticulousServer)
             }
         }
-        .padding(16)
+        .padding(cardPad)
         .background(Color.appCard)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
@@ -287,25 +298,29 @@ public struct SettingsView: View {
     private var serverStatusText: String {
         guard settings.enableMeticulousServer else { return "OFF" }
         switch transponder.state {
-        case .disabled: return "OFF"
-        case .standby:  return "READY (PORT \(settings.meticulousPort))"
-        case .active:   return "CLIENT ACTIVE"
+        case .disabled:
+            return "NOT RUNNING"
+        case .standby, .active:
+            return "READY (PORT \(settings.meticulousPort))"
         }
     }
     
     private var serverStatusColor: Color {
         guard settings.enableMeticulousServer else { return .secondary }
         switch transponder.state {
-        case .disabled: return .secondary
-        case .standby:  return .green
-        case .active:   return Color(red: 1.0, green: 0.12, blue: 0.0)
+        case .disabled:
+            return Theme.Telemetry.warning
+        case .standby, .active:
+            return Theme.Telemetry.pressure
         }
     }
     
     // MARK: - Section: Start & Stop (#5)
     
-    private var startStopSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func startStopSection(isCompactSpacing: Bool) -> some View {
+        let cardPad = isCompactSpacing ? Theme.Settings.cardPaddingCompact : Theme.Settings.cardPaddingRegular
+        
+        return VStack(alignment: .leading, spacing: isCompactSpacing ? 10 : 12) {
             sectionHeader(title: "START & STOP", subtitle: "Hands-off timer start and stop triggers")
             
             VStack(spacing: 8) {
@@ -315,6 +330,7 @@ public struct SettingsView: View {
                     subtitle: "Pressure threshold required to start the timer",
                     valueString: String(format: "%.1f", settings.autoStartPressure),
                     unit: "bar",
+                    isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.autoStartPressure = max(0.2, (settings.autoStartPressure - 0.1 * 10).rounded() / 10) },
                     onIncrement: { settings.autoStartPressure = min(3.0, (settings.autoStartPressure + 0.1 * 10).rounded() / 10) }
                 )
@@ -325,6 +341,7 @@ public struct SettingsView: View {
                     subtitle: "Flow rate threshold used to trigger stop sequence",
                     valueString: String(format: "%.2f", settings.deadFlowThreshold),
                     unit: "mL/s",
+                    isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.deadFlowThreshold = max(0.05, (settings.deadFlowThreshold - 0.05 * 100).rounded() / 100) },
                     onIncrement: { settings.deadFlowThreshold = min(1.0, (settings.deadFlowThreshold + 0.05 * 100).rounded() / 100) }
                 )
@@ -335,12 +352,13 @@ public struct SettingsView: View {
                     subtitle: "Duration low flow must persist before stopping",
                     valueString: String(format: "%.1f", settings.deadFlowSustainDuration),
                     unit: "s",
+                    isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.deadFlowSustainDuration = max(1.0, settings.deadFlowSustainDuration - 0.5) },
                     onIncrement: { settings.deadFlowSustainDuration = min(10.0, settings.deadFlowSustainDuration + 0.5) }
                 )
             }
         }
-        .padding(16)
+        .padding(cardPad)
         .background(Color.appCard)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
@@ -370,7 +388,9 @@ public struct SettingsView: View {
             Text(text)
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(color)
+                .lineLimit(1)
         }
+        .fixedSize()
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
         .background(Color.white.opacity(0.04))
@@ -383,10 +403,15 @@ public struct SettingsView: View {
         subtitle: String,
         valueString: String,
         unit: String?,
+        isCompactSpacing: Bool,
         onDecrement: @escaping () -> Void,
         onIncrement: @escaping () -> Void
     ) -> some View {
-        HStack {
+        let buttonSize = isCompactSpacing
+            ? Theme.Settings.stepperButtonCompact
+            : Theme.Settings.stepperButtonRegular
+        
+        return HStack(spacing: 8) {
             Image(systemName: icon)
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
@@ -401,13 +426,13 @@ public struct SettingsView: View {
                     .foregroundStyle(.tertiary)
             }
             
-            Spacer()
+            Spacer(minLength: 6)
             
             HStack(spacing: 6) {
                 Button(action: onDecrement) {
                     Image(systemName: "minus")
                         .font(.system(size: 12, weight: .bold))
-                        .frame(width: 36, height: 36)
+                        .frame(width: buttonSize, height: buttonSize)
                         .background(Theme.Surface.control)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                 }
@@ -423,17 +448,20 @@ public struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
-                .frame(minWidth: 58, alignment: .center)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(minWidth: isCompactSpacing ? 60 : 58, alignment: .center)
                 
                 Button(action: onIncrement) {
                     Image(systemName: "plus")
                         .font(.system(size: 12, weight: .bold))
-                        .frame(width: 36, height: 36)
+                        .frame(width: buttonSize, height: buttonSize)
                         .background(Theme.Surface.control)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                 }
                 .buttonStyle(.plain)
             }
+            .fixedSize()
         }
         .padding(10)
         .background(Color.white.opacity(0.03))
@@ -461,11 +489,12 @@ public struct SettingsView: View {
                     .foregroundStyle(.tertiary)
             }
             
-            Spacer()
+            Spacer(minLength: 6)
             
             Toggle("", isOn: isOn)
                 .labelsHidden()
                 .tint(.white) // Luminescent white active switch
+                .fixedSize()
         }
         .padding(10)
         .background(Color.white.opacity(0.03))
