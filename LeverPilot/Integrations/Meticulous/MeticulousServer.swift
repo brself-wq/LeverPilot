@@ -53,9 +53,10 @@ public actor MeticulousServer {
             self.isStarting = false
             if isRunning || listener != nil {
                 stop()
-            }
-            Task { @MainActor in
-                MeticulousTransponder.shared.setDisabled()
+            } else {
+                Task { @MainActor in
+                    MeticulousTransponder.shared.setDisabled()
+                }
             }
             return
         }
@@ -71,7 +72,7 @@ public actor MeticulousServer {
     }
 
     public func start(port: UInt16 = 8080) {
-        stop()
+        internalStop(notifyTransponder: false)
         self.isStarting = true
         self.serverPort = port
         self.hasAckedSocketIONamespace = false
@@ -79,8 +80,17 @@ public actor MeticulousServer {
         self.explicitlyLoadedProfileId = nil
         MeticulousTraceLogger.log("[Server] Starting listener on port \(port)...")
 
+        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
+            self.isStarting = false
+            self.isRunning = false
+            MeticulousTraceLogger.log("[Server] ERROR: Invalid port \(port)")
+            Task { @MainActor in
+                MeticulousTransponder.shared.setDisabled()
+            }
+            return
+        }
+
         do {
-            let nwPort = NWEndpoint.Port(rawValue: port)!
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
 
@@ -100,18 +110,21 @@ public actor MeticulousServer {
 
             newListener.start(queue: .global(qos: .userInteractive))
             self.listener = newListener
-
-            Task { @MainActor in
-                MeticulousTransponder.shared.setStandby()
-            }
         } catch {
             self.isStarting = false
             self.isRunning = false
             MeticulousTraceLogger.log("[Server] ERROR: Failed to bind NWListener on \(port): \(error)")
+            Task { @MainActor in
+                MeticulousTransponder.shared.setDisabled()
+            }
         }
     }
 
     public func stop() {
+        internalStop(notifyTransponder: true)
+    }
+
+    private func internalStop(notifyTransponder: Bool) {
         self.isStarting = false
         MeticulousTraceLogger.log("[Server] Stopping listener (was running: \(isRunning))...")
         listener?.cancel()
@@ -120,8 +133,10 @@ public actor MeticulousServer {
         hasAckedSocketIONamespace = false
         socketIOPollCount = 0
         explicitlyLoadedProfileId = nil
-        Task { @MainActor in
-            MeticulousTransponder.shared.setDisabled()
+        if notifyTransponder {
+            Task { @MainActor in
+                MeticulousTransponder.shared.setDisabled()
+            }
         }
     }
 
@@ -137,6 +152,8 @@ public actor MeticulousServer {
 
     private func handleStateUpdate(_ state: NWListener.State, port: UInt16) {
         switch state {
+        case .setup:
+            break
         case .ready:
             self.isStarting = false
             self.isRunning = true

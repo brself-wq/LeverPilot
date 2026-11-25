@@ -91,7 +91,6 @@ struct LeverPilotApp: App {
         .preferredColorScheme(.dark)
         .modifier(
             AppLifecycleModifier(
-                scenePhase: scenePhase,
                 settingsStore: settingsStore,
                 isBrewingActive: activeExtractionProfile != nil && (coordinator.state == .armed || coordinator.state == .extracting),
                 onSceneActive: {
@@ -484,7 +483,7 @@ struct LeverPilotApp: App {
 // MARK: - Extracted App Lifecycle & Settings Modifier
 
 private struct AppLifecycleModifier: ViewModifier {
-    let scenePhase: ScenePhase
+    @Environment(\.scenePhase) private var scenePhase
     let settingsStore: SettingsStore
     let isBrewingActive: Bool
     let onSceneActive: () -> Void
@@ -498,12 +497,12 @@ private struct AppLifecycleModifier: ViewModifier {
                 UserDefaults.standard.removeObject(forKey: "bq.delivered_shot_ids")
                 updateIdleTimer()
             }
-            .onChange(of: scenePhase) { _, newPhase in
+            .onChange(of: scenePhase, initial: true) { oldPhase, newPhase in
                 updateIdleTimer()
                 MeticulousTraceLogger.log("[Lifecycle] scenePhase changed to: \(newPhase)")
                 if newPhase == .active {
                     onSceneActive()
-                } else if newPhase == .background {
+                } else if oldPhase != newPhase && newPhase == .background {
                     onSceneBackground()
                 }
             }

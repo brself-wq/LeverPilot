@@ -17,7 +17,7 @@ public enum MeticulousTransponderState: Equatable, Sendable {
 public final class MeticulousTransponder: ObservableObject {
     public static let shared = MeticulousTransponder()
 
-    @Published public private(set) var state: MeticulousTransponderState = .standby
+    @Published public private(set) var state: MeticulousTransponderState = .disabled
     
     private var lastActivityDate: Date = .distantPast
     private var decayTimer: AnyCancellable?
