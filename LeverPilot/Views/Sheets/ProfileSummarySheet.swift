@@ -31,56 +31,83 @@ public struct ProfileSummarySheet: View {
     }
     
     public var body: some View {
-        VStack(spacing: 0) {
-            // 1. Header Bar (Matching History Detail Header)
-            dossierHeader
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .background(Color.appOverlay)
+        GeometryReader { proxy in
+            let viewport = ViewportRegime(size: proxy.size)
+            let isCompact = viewport.isCompact
+            let hPad = isCompact
+                ? Theme.Sheet.headerHorizontalPaddingCompact
+                : Theme.Sheet.headerHorizontalPaddingRegular
+            let headerVPad = viewport.isCompactHeight
+                ? Theme.Sheet.headerVerticalPaddingCompact
+                : Theme.Sheet.headerVerticalPaddingRegular
+            let bodyPad = isCompact
+                ? Theme.Sheet.bodyPaddingCompact
+                : Theme.Sheet.bodyPaddingRegular
+            let sectionSpacing = viewport.isCompactHeight
+                ? Theme.Sheet.sectionSpacingCompact
+                : Theme.Sheet.sectionSpacingRegular
             
-            Divider().background(Theme.Border.hair)
-            
-            // 2. Content Canvas
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    // Stage Sequence Trail (Uniform non-interactive breadcrumbs)
-                    stageBreadcrumbs
-                        .padding(.top, 4)
-                    
-                    // Stage Pods (Matching History Footer Metric Pods)
-                    stagesDeck
-                    
-                    // Compact Variables Strip (Only rendered if profile defines variables)
-                    if !profile.variables.isEmpty {
-                        variablesStrip
+            VStack(spacing: 0) {
+                // 1. Pinned Header Bar
+                dossierHeader(isCompact: isCompact)
+                    .padding(.horizontal, hPad)
+                    .padding(.vertical, headerVPad)
+                    .background(Color.appOverlay)
+                
+                Divider().background(Theme.Border.hair)
+                
+                // 2. Scrollable Content Canvas
+                ScrollView {
+                    VStack(alignment: .leading, spacing: sectionSpacing) {
+                        // Stage Sequence Trail (Horizontally scrollable for 5+ stages)
+                        stageBreadcrumbs
+                            .padding(.top, viewport.isCompactHeight ? 0 : 4)
+                        
+                        // Stage Pods
+                        stagesDeck
+                        
+                        // Compact Variables Strip (Only rendered if profile defines variables)
+                        if !profile.variables.isEmpty {
+                            variablesStrip
+                        }
+                        
+                        // Profile Description (if present)
+                        if let description = profile.display?.description ?? profile.display?.shortDescription,
+                           !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            descriptionCard(description)
+                        }
                     }
-                    
-                    // Profile Description (if present)
-                    if let description = profile.display?.description ?? profile.display?.shortDescription,
-                       !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        descriptionCard(description)
-                    }
+                    .padding(bodyPad)
                 }
-                .padding(24)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.appCanvas)
         }
-        .frame(minWidth: 540, minHeight: 460)
+        .macSheetMinFrame(
+            minWidth: Theme.Sheet.macStandardMinSize.width,
+            minHeight: 460,
+            idealWidth: Theme.Sheet.macStandardIdealSize.width,
+            idealHeight: 580
+        )
         .background(Color.appCanvas)
     }
     
     // MARK: - Header Bar (With Inline Barista Shorthand)
     
-    private var dossierHeader: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+    private func dossierHeader(isCompact: Bool) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: isCompact ? 2 : 4) {
                 HStack(spacing: 8) {
                     Text(profile.name)
-                        .font(.system(size: 17, weight: .bold))
+                        .font(.system(size: isCompact ? 15 : 17, weight: .bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                     
                     Text("by \(profile.author)")
-                        .font(.system(size: 12))
+                        .font(.system(size: isCompact ? 11 : 12))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                     
                     if hasOverride {
                         HStack(spacing: 4) {
@@ -91,6 +118,7 @@ public struct ProfileSummarySheet: View {
                                 .font(.system(size: 8, weight: .heavy, design: .monospaced))
                                 .foregroundStyle(.white)
                         }
+                        .fixedSize()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
                         .background(Color.white.opacity(0.12))
@@ -102,13 +130,14 @@ public struct ProfileSummarySheet: View {
                 recipeShorthandLine
             }
             
-            Spacer()
+            Spacer(minLength: 8)
             
             Button("Done", action: onDismiss)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
                 .tint(.white.opacity(0.85))
                 .font(.system(size: 11, weight: .bold))
+                .fixedSize()
         }
     }
     
@@ -162,28 +191,31 @@ public struct ProfileSummarySheet: View {
                 .foregroundStyle(.white.opacity(0.9))
         }
         .font(.system(size: 11, design: .monospaced))
+        .lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
     
-    // MARK: - Stage Breadcrumb Sequence Bar (Uniform Secondary Styling)
+    // MARK: - Stage Breadcrumb Sequence Bar (Scrollable for 5+ Stages)
     
     private var stageBreadcrumbs: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(profile.stages.enumerated()), id: \.offset) { index, stage in
-                Text(stage.name.uppercased())
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary) // Uniformly secondary to avoid tab look
-                
-                if index < profile.stages.count - 1 {
-                    Text("➔")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(Theme.Border.active)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(profile.stages.enumerated()), id: \.offset) { index, stage in
+                    Text(stage.name.uppercased())
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    
+                    if index < profile.stages.count - 1 {
+                        Text("➔")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Theme.Border.active)
+                    }
                 }
             }
-            Spacer()
         }
     }
     
-    // MARK: - Stage Deck (Matching History Footer Metric Pods)
+    // MARK: - Stage Deck
     
     private var stagesDeck: some View {
         let columns = [
@@ -208,12 +240,14 @@ public struct ProfileSummarySheet: View {
                     .font(.system(size: 8, weight: .black, design: .monospaced))
                     .foregroundStyle(.tertiary)
                 
-                Spacer()
+                Spacer(minLength: 4)
                 
                 if let limits = stage.limits, !limits.isEmpty {
                     Text(limits.map { formattedLimit($0) }.joined(separator: ", "))
                         .font(.system(size: 8, weight: .bold, design: .monospaced))
                         .foregroundStyle(Color.orange.opacity(0.85))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
             
@@ -234,6 +268,8 @@ public struct ProfileSummarySheet: View {
                 Text(formattedTargetValue(stage))
                     .font(.system(size: 20, weight: .black, design: .monospaced))
                     .foregroundStyle(swatchColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
                 
                 Text(unitLabels[stage.type.rawValue]?.uppercased() ?? "")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
@@ -248,9 +284,9 @@ public struct ProfileSummarySheet: View {
             
             Divider().background(Theme.Border.hair)
             
-            // Row 4: EXIT CONDITIONS
+            // Row 4: EXIT CONDITIONS (Wraps cleanly instead of truncating)
             if let triggers = stage.exitTriggers, !triggers.isEmpty {
-                HStack(spacing: 4) {
+                HStack(alignment: .top, spacing: 4) {
                     Text("EXIT:")
                         .font(.system(size: 8, weight: .black, design: .monospaced))
                         .foregroundStyle(.tertiary)
@@ -258,7 +294,7 @@ public struct ProfileSummarySheet: View {
                     Text(triggers.map { formattedExitTrigger($0) }.joined(separator: " • "))
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.85))
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Text("NO EXIT TRIGGER")
@@ -267,7 +303,7 @@ public struct ProfileSummarySheet: View {
             }
         }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.Surface.card)
         .cornerRadius(Theme.Layout.cardRadius)
         .overlay(
@@ -284,7 +320,6 @@ public struct ProfileSummarySheet: View {
                 .font(.system(size: 8, weight: .black, design: .monospaced))
                 .foregroundStyle(.tertiary)
             
-            // Compact horizontal wrapping / flow
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(profile.variables, id: \.key) { variable in
@@ -339,7 +374,7 @@ public struct ProfileSummarySheet: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color.white.opacity(isDiff ? 0.08 : 0.03))
-        .cornerRadius(6)
+        .cornerRadius(Theme.Layout.controlRadius)
     }
     
     // MARK: - Description Card
@@ -376,19 +411,26 @@ public struct ProfileSummarySheet: View {
         let points = stage.dynamics.points
         guard !points.isEmpty else { return "—" }
         
-        let startVal = points.first?.y.numericValue
-        let endVal = points.last?.y.numericValue
+        let startNum = points.first?.y.numericValue
+        let endNum = points.last?.y.numericValue
         
-        if let s = startVal, let e = endVal {
+        if let s = startNum, let e = endNum {
             if abs(s - e) < 0.05 {
                 return String(format: "%.1f", s)
             } else {
                 return String(format: "%.1f ➔ %.1f", s, e)
             }
-        } else if let s = startVal {
-            return String(format: "%.1f", s)
         }
-        return "—"
+        
+        let startText = startNum.map { String(format: "%.1f", $0) }
+            ?? (points.first?.y.variableKey.map { "$\($0)" })
+        let endText = endNum.map { String(format: "%.1f", $0) }
+            ?? (points.last?.y.variableKey.map { "$\($0)" })
+        
+        if let s = startText, let e = endText {
+            return s == e ? s : "\(s) ➔ \(e)"
+        }
+        return startText ?? "—"
     }
     
     private func formattedExitTrigger(_ trigger: ExitTrigger) -> String {
@@ -408,7 +450,8 @@ public struct ProfileSummarySheet: View {
     }
     
     private func formattedLimit(_ limit: Limit) -> String {
-        let valString = limit.value.numericValue.map { String(format: "%.1f", $0) } ?? "—"
+        let valString = limit.value.numericValue.map { String(format: "%.1f", $0) }
+            ?? (limit.value.variableKey.map { "$\($0)" } ?? "—")
         let unit = unitLabels[limit.type.rawValue] ?? ""
         return "Limit ≤ \(valString)\(unit)"
     }

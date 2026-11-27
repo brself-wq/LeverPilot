@@ -62,91 +62,122 @@ public struct ProfileVariableOverridesView: View {
     }
     
     public var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            headerBar
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .background(Color.appOverlay)
+        GeometryReader { proxy in
+            let viewport = ViewportRegime(size: proxy.size)
+            let isCompact = viewport.isCompact
+            let hPad = isCompact
+                ? Theme.Sheet.headerHorizontalPaddingCompact
+                : Theme.Sheet.headerHorizontalPaddingRegular
+            let headerVPad = viewport.isCompactHeight
+                ? Theme.Sheet.headerVerticalPaddingCompact
+                : Theme.Sheet.headerVerticalPaddingRegular
+            let footerVPad = viewport.isCompactHeight
+                ? Theme.Sheet.footerVerticalPaddingCompact
+                : Theme.Sheet.footerVerticalPaddingRegular
+            let bodyPad = isCompact
+                ? Theme.Sheet.bodyPaddingCompact
+                : Theme.Sheet.bodyPaddingRegular
+            let sectionSpacing = viewport.isCompactHeight
+                ? Theme.Sheet.sectionSpacingCompact
+                : Theme.Sheet.sectionSpacingRegular
             
-            Divider().background(Theme.Border.subtle)
-            
-            // Scrollable Content
-            ScrollView {
-                VStack(spacing: 20) {
-                    // Informational Banner
-                    HStack(spacing: 8) {
-                        Image(systemName: "info.circle.fill")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
-                        Text("Profile overrides apply locally. Profile JSON file on disk remains untouched.")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        Spacer()
+            VStack(spacing: 0) {
+                // Pinned Header
+                headerBar(isCompact: isCompact)
+                    .padding(.horizontal, hPad)
+                    .padding(.vertical, headerVPad)
+                    .background(Color.appOverlay)
+                
+                Divider().background(Theme.Border.subtle)
+                
+                // Scrollable Content
+                ScrollView {
+                    VStack(spacing: sectionSpacing) {
+                        // Informational Banner
+                        HStack(spacing: 8) {
+                            Image(systemName: "info.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                            Text("Profile overrides apply locally. Profile JSON file on disk remains untouched.")
+                                .font(.system(size: viewport.isCompactHeight ? 10 : 11))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .minimumScaleFactor(0.9)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, viewport.isCompactHeight ? 6 : 8)
+                        .background(Color.white.opacity(0.03))
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
+                        
+                        // Section 1: Parameters (Dose -> Final Weight -> Temperature)
+                        parametersSection(isCompactHeight: viewport.isCompactHeight)
+                        
+                        // Section 2: Variables (If present)
+                        if !baseProfile.variables.isEmpty {
+                            variablesSection(isCompactHeight: viewport.isCompactHeight)
+                        }
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(Color.white.opacity(0.03))
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
-                    
-                    // Section 1: Parameters (Dose -> Final Weight -> Temperature)
-                    parametersSection
-                    
-                    // Section 2: Variables (If present)
-                    if !baseProfile.variables.isEmpty {
-                        variablesSection
-                    }
+                    .padding(bodyPad)
                 }
-                .padding(24)
+                
+                Divider().background(Theme.Border.subtle)
+                
+                // Pinned Footer Action Bar
+                footerBar(isCompact: isCompact)
+                    .padding(.horizontal, hPad)
+                    .padding(.vertical, footerVPad)
+                    .background(Color.appFooter)
             }
-            
-            Divider().background(Theme.Border.subtle)
-            
-            // Footer Action Bar
-            footerBar
-                .padding(.horizontal, 24)
-                .padding(.vertical, 14)
-                .background(Color.appFooter)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.appCanvas)
         }
-        .frame(minWidth: 540, minHeight: 480)
+        .macSheetMinFrame(
+            minWidth: Theme.Sheet.macStandardMinSize.width,
+            minHeight: Theme.Sheet.macStandardMinSize.height,
+            idealWidth: Theme.Sheet.macStandardIdealSize.width,
+            idealHeight: Theme.Sheet.macStandardIdealSize.height
+        )
         .background(Color.appCanvas)
     }
     
     // MARK: - Header
     
-    // MARK: - Header
-    
-    private var headerBar: some View {
-        HStack {
+    private func headerBar(isCompact: Bool) -> some View {
+        HStack(spacing: 10) {
             Text("Profile Overrides")
-                .font(.title3.weight(.black))
+                .font((isCompact ? Font.headline : Font.title3).weight(.black))
                 .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             
-            Spacer()
+            Spacer(minLength: 8)
             
             Button(action: onRevert) {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.counterclockwise")
                     Text("Revert to Profile Defaults")
+                        .lineLimit(1)
                 }
                 .font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, isCompact ? 8 : 12)
+                .padding(.vertical, isCompact ? 4 : 6)
             }
             .buttonStyle(.bordered)
             .tint(.secondary)
+            .fixedSize()
         }
     }
     
     // MARK: - Parameters Section
     
-    private var parametersSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func parametersSection(isCompactHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             Text("PARAMETERS")
                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .foregroundStyle(.secondary)
             
-            VStack(spacing: 12) {
+            VStack(spacing: isCompactHeight ? 8 : 12) {
                 // 1. Dose
                 ParametersRowStepper(
                     icon: "cup.and.saucer.fill",
@@ -155,7 +186,8 @@ public struct ProfileVariableOverridesView: View {
                     value: $doseWeight,
                     step: 0.5,
                     range: 7.0...30.0,
-                    subtitle: "Weight of ground coffee in portafilter"
+                    subtitle: "Weight of ground coffee in portafilter",
+                    isCompact: isCompactHeight
                 )
                 
                 // 2. Final Weight
@@ -166,7 +198,8 @@ public struct ProfileVariableOverridesView: View {
                     value: $finalWeight,
                     step: 0.5,
                     range: 10.0...120.0,
-                    subtitle: String(format: "Ratio 1:%.1f (based on %.1fg dose)", finalWeight / max(1.0, doseWeight), doseWeight)
+                    subtitle: String(format: "Ratio 1:%.1f (based on %.1fg dose)", finalWeight / max(1.0, doseWeight), doseWeight),
+                    isCompact: isCompactHeight
                 )
                 
                 // 3. Temperature
@@ -177,7 +210,8 @@ public struct ProfileVariableOverridesView: View {
                     value: $temperature,
                     step: 1.0,
                     range: 75.0...100.0,
-                    subtitle: "Water temperature"
+                    subtitle: "Water temperature",
+                    isCompact: isCompactHeight
                 )
             }
         }
@@ -185,8 +219,8 @@ public struct ProfileVariableOverridesView: View {
     
     // MARK: - Variables Section
     
-    private var variablesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func variablesSection(isCompactHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             HStack {
                 Text("VARIABLES")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
@@ -197,12 +231,13 @@ public struct ProfileVariableOverridesView: View {
                     .foregroundStyle(.secondary)
             }
             
-            VStack(spacing: 12) {
+            VStack(spacing: isCompactHeight ? 8 : 12) {
                 ForEach(baseProfile.variables, id: \.key) { variable in
                     if let binding = binding(for: variable.key) {
                         VariableRowControl(
                             variable: variable,
-                            value: binding
+                            value: binding,
+                            isCompact: isCompactHeight
                         )
                     }
                 }
@@ -212,16 +247,17 @@ public struct ProfileVariableOverridesView: View {
     
     // MARK: - Footer Actions
     
-    private var footerBar: some View {
-        HStack(spacing: 12) {
+    private func footerBar(isCompact: Bool) -> some View {
+        HStack(spacing: isCompact ? 8 : 12) {
             Button("Cancel") {
                 onCancel()
             }
             .buttonStyle(.bordered)
-            .controlSize(.regular)
+            .controlSize(isCompact ? .small : .regular)
             .tint(.secondary)
+            .fixedSize()
             
-            Spacer()
+            Spacer(minLength: 4)
             
             // Intentional Save & Apply Action (Secondary / Deliberate)
             Button(action: { apply(mode: .persist) }) {
@@ -230,12 +266,14 @@ public struct ProfileVariableOverridesView: View {
                         .font(.system(size: 11, weight: .bold))
                     Text("Save & Apply")
                         .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.horizontal, isCompact ? 10 : 14)
+                .padding(.vertical, isCompact ? 6 : 8)
             }
             .buttonStyle(.bordered)
             .tint(.white.opacity(0.85))
+            .fixedSize()
             
             // Conservative Primary Default Action: Apply to Current Session
             Button(action: { apply(mode: .sessionOnly) }) {
@@ -244,14 +282,17 @@ public struct ProfileVariableOverridesView: View {
                         .font(.system(size: 11, weight: .black))
                     Text("Apply (Session)")
                         .font(.system(size: 12, weight: .bold))
+                        .lineLimit(1)
                 }
-                .frame(minWidth: 140)
-                .padding(.vertical, 8)
+                .frame(minWidth: isCompact ? 124 : 140)
+                .padding(.horizontal, isCompact ? 8 : 0)
+                .padding(.vertical, isCompact ? 7 : 8)
                 .foregroundStyle(.black)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             }
             .buttonStyle(.plain)
+            .fixedSize()
         }
     }
     
@@ -294,38 +335,44 @@ private struct ParametersRowStepper: View {
     let step: Double
     let range: ClosedRange<Double>
     let subtitle: String
+    let isCompact: Bool
     
     private var formattedValue: String {
         step < 1.0 ? String(format: "%.1f", value) : String(format: "%.0f", value)
     }
     
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
+        let buttonSize = isCompact ? Theme.Sheet.stepperButtonCompact : Theme.Sheet.stepperButtonRegular
+        
+        VStack(spacing: isCompact ? 5 : 8) {
+            HStack(spacing: 8) {
                 HStack(spacing: 10) {
                     Image(systemName: icon)
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                         .frame(width: 22)
                     
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1) {
                         Text(label)
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(.white)
+                            .lineLimit(1)
                         Text(subtitle)
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                 }
                 
-                Spacer()
+                Spacer(minLength: 6)
                 
                 // Stepper Controls
                 HStack(spacing: 6) {
                     Button(action: decrement) {
                         Image(systemName: "minus")
                             .font(.system(size: 12, weight: .bold))
-                            .frame(width: 36, height: 36)
+                            .frame(width: buttonSize, height: buttonSize)
                             .background(Theme.Surface.control)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                             .contentShape(Rectangle())
@@ -340,18 +387,21 @@ private struct ParametersRowStepper: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.secondary)
                     }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: 58, alignment: .center)
                     
                     Button(action: increment) {
                         Image(systemName: "plus")
                             .font(.system(size: 12, weight: .bold))
-                            .frame(width: 36, height: 36)
+                            .frame(width: buttonSize, height: buttonSize)
                             .background(Theme.Surface.control)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
+                .fixedSize()
             }
             
             // Continuous Scrubbing Slider
@@ -359,7 +409,7 @@ private struct ParametersRowStepper: View {
                 .tint(.white.opacity(0.8))
                 .controlSize(.small)
         }
-        .padding(12)
+        .padding(isCompact ? 9 : 12)
         .background(Color.white.opacity(0.03))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.wellRadius))
     }
@@ -388,6 +438,7 @@ private struct ParametersRowStepper: View {
 private struct VariableRowControl: View {
     let variable: Variable
     @Binding var value: Double
+    let isCompact: Bool
     
     private var config: (step: Double, range: ClosedRange<Double>, unit: String) {
         switch variable.type {
@@ -405,25 +456,30 @@ private struct VariableRowControl: View {
     }
     
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
+        let buttonSize = isCompact ? Theme.Sheet.stepperButtonCompact : Theme.Sheet.stepperButtonRegular
+        
+        VStack(spacing: isCompact ? 5 : 8) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
                     Text(variable.name)
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                     Text("Key: $\(variable.key) • \(variable.type.rawValue.uppercased())")
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                 }
                 
-                Spacer()
+                Spacer(minLength: 6)
                 
                 // Stepper Controls
                 HStack(spacing: 6) {
                     Button(action: decrement) {
                         Image(systemName: "minus")
                             .font(.system(size: 12, weight: .bold))
-                            .frame(width: 36, height: 36)
+                            .frame(width: buttonSize, height: buttonSize)
                             .background(Theme.Surface.control)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                             .contentShape(Rectangle())
@@ -438,18 +494,21 @@ private struct VariableRowControl: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.secondary)
                     }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: 58, alignment: .center)
                     
                     Button(action: increment) {
                         Image(systemName: "plus")
                             .font(.system(size: 12, weight: .bold))
-                            .frame(width: 36, height: 36)
+                            .frame(width: buttonSize, height: buttonSize)
                             .background(Theme.Surface.control)
                             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
+                .fixedSize()
             }
             
             // Continuous Scrubbing Slider
@@ -457,7 +516,7 @@ private struct VariableRowControl: View {
                 .tint(.white.opacity(0.8))
                 .controlSize(.small)
         }
-        .padding(12)
+        .padding(isCompact ? 9 : 12)
         .background(Color.white.opacity(0.03))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.wellRadius))
     }

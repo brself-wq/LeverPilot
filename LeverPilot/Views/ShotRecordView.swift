@@ -34,68 +34,88 @@ public struct ShotRecordView: View {
             Color.appCanvas
                 .ignoresSafeArea()
             
-            VStack(spacing: 0) {
-                // Header Bar: Profile Name & Core Extraction Metrics
-                headerBar
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 16)
-                    .background(Color.appOverlay)
+            GeometryReader { proxy in
+                let viewport = ViewportRegime(size: proxy.size)
+                let isCompact = viewport.isCompact
+                let hPad = isCompact
+                    ? Theme.Sheet.headerHorizontalPaddingCompact
+                    : Theme.Sheet.headerHorizontalPaddingRegular
+                let headerVPad = viewport.isCompactHeight
+                    ? Theme.Sheet.headerVerticalPaddingCompact
+                    : Theme.Sheet.headerVerticalPaddingRegular
+                let footerVPad = viewport.isCompactHeight
+                    ? Theme.Sheet.footerVerticalPaddingCompact
+                    : Theme.Sheet.footerVerticalPaddingRegular
+                let cardOuterPad = viewport.isCompactHeight ? 12.0 : 20.0
                 
-                Divider().background(Theme.Border.subtle)
-                
-                // Content: Responsive extraction graph card
-                ViewThatFits(in: .vertical) {
-                    meticulousGraphCard(isFlexible: true)
-                        .padding(20)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(spacing: 0) {
+                    // Header Bar: Profile Name & Core Extraction Metrics
+                    headerBar(isCompact: isCompact)
+                        .padding(.horizontal, hPad)
+                        .padding(.vertical, headerVPad)
+                        .background(Color.appOverlay)
                     
-                    ScrollView {
-                        meticulousGraphCard(isFlexible: false)
-                            .padding(20)
+                    Divider().background(Theme.Border.subtle)
+                    
+                    // Content: Responsive extraction graph card
+                    ViewThatFits(in: .vertical) {
+                        meticulousGraphCard(isFlexible: true, isCompactHeight: viewport.isCompactHeight)
+                            .padding(cardOuterPad)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        
+                        ScrollView {
+                            meticulousGraphCard(isFlexible: false, isCompactHeight: viewport.isCompactHeight)
+                                .padding(cardOuterPad)
+                        }
                     }
+                    
+                    Divider().background(Theme.Border.subtle)
+                    
+                    // Bottom Action Bar: Done gesture
+                    footerBar(isCompactHeight: viewport.isCompactHeight)
+                        .padding(.horizontal, hPad)
+                        .padding(.vertical, footerVPad)
+                        .background(Color.appFooter)
                 }
-                
-                Divider().background(Theme.Border.subtle)
-                
-                // Bottom Action Bar: Done gesture
-                footerBar
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 14)
-                    .background(Color.appFooter)
             }
         }
     }
     
     // MARK: - Header
     
-    private var headerBar: some View {
+    private func headerBar(isCompact: Bool) -> some View {
         HStack {
-            HStack(spacing: 12) {
+            HStack(spacing: isCompact ? 10 : 12) {
                 Text(record.profileName)
-                    .font(.title3.weight(.black))
+                    .font((isCompact ? Font.headline : Font.title3).weight(.black))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 
                 Text(String(format: "⏱ %02d:%02ds", Int(record.duration) / 60, Int(record.duration) % 60))
                     .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .fixedSize()
                 
                 Text(String(format: "⚖️ %.1fg", record.finalWeight))
                     .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(Color.telemetryWeight)
+                    .fixedSize()
                 
                 Text(String(format: "🌡 %.0f°C", record.brewTemperature))
                     .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(.secondary)
+                    .fixedSize()
             }
             
-            Spacer()
+            Spacer(minLength: 4)
         }
     }
     
     // MARK: - Meticulous Graph Card
     
-    private func meticulousGraphCard(isFlexible: Bool) -> some View {
-        VStack(spacing: 12) {
+    private func meticulousGraphCard(isFlexible: Bool, isCompactHeight: Bool) -> some View {
+        VStack(spacing: isCompactHeight ? 8 : 12) {
             HStack(spacing: 16) {
                 legendItem(color: Color.telemetryPressure, label: "Pressure (bar)")
                 legendItem(color: Color.telemetryFlow, label: "Flow (mL/s)")
@@ -103,7 +123,7 @@ public struct ShotRecordView: View {
                 Spacer()
             }
             .padding(.horizontal, 14)
-            .padding(.top, 14)
+            .padding(.top, isCompactHeight ? 10 : 14)
             
             Chart {
                 ForEach(record.samples) { sample in
@@ -163,7 +183,7 @@ public struct ShotRecordView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(minHeight: isFlexible ? 240 : 320, maxHeight: isFlexible ? .infinity : 320)
+            .frame(minHeight: isFlexible ? (isCompactHeight ? 140 : 240) : 320, maxHeight: isFlexible ? .infinity : 320)
             .padding(.horizontal, 14)
             
             HStack {
@@ -176,7 +196,7 @@ public struct ShotRecordView: View {
                 summaryMetric(label: "Yield", val: String(format: "%.1f g", record.finalWeight), highlight: true)
             }
             .padding(.horizontal, 24)
-            .padding(.vertical, 12)
+            .padding(.vertical, isCompactHeight ? 8 : 12)
             .background(Color.white.opacity(0.03))
         }
         .frame(maxHeight: isFlexible ? .infinity : nil)
@@ -190,7 +210,7 @@ public struct ShotRecordView: View {
     
     // MARK: - Bottom Footer Action Bar
     
-    private var footerBar: some View {
+    private func footerBar(isCompactHeight: Bool) -> some View {
         HStack {
             Spacer()
             
@@ -204,7 +224,7 @@ public struct ShotRecordView: View {
                 }
                 .foregroundStyle(.black)
                 .padding(.horizontal, 28)
-                .padding(.vertical, 10)
+                .padding(.vertical, isCompactHeight ? 8 : 10)
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             }

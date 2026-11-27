@@ -134,6 +134,35 @@ public enum Theme {
         public static let stepperButtonRegular: CGFloat = 36
         public static let stepperButtonCompact: CGFloat = 32
     }
+    
+    // MARK: - Modal Sheet Metrics
+    public enum Sheet {
+        public static let macStandardMinSize = CGSize(width: 540, height: 480)
+        public static let macStandardIdealSize = CGSize(width: 580, height: 620)
+        public static let macHardwareMinSize = CGSize(width: 620, height: 520)
+        public static let macHardwareIdealSize = CGSize(width: 640, height: 600)
+        
+        public static let headerHorizontalPaddingRegular: CGFloat = 24
+        public static let headerHorizontalPaddingCompact: CGFloat = 16
+        public static let headerVerticalPaddingRegular: CGFloat = 16
+        public static let headerVerticalPaddingCompact: CGFloat = 10
+        
+        public static let footerVerticalPaddingRegular: CGFloat = 14
+        public static let footerVerticalPaddingCompact: CGFloat = 10
+        
+        public static let bodyPaddingRegular: CGFloat = 24
+        public static let bodyPaddingCompact: CGFloat = 14
+        
+        public static let sectionSpacingRegular: CGFloat = 20
+        public static let sectionSpacingCompact: CGFloat = 12
+        
+        public static let stepperButtonRegular: CGFloat = 36
+        public static let stepperButtonCompact: CGFloat = 32
+        
+        public static let hardwareCardMinHeightRegular: CGFloat = 180
+        public static let hardwareCardMinHeightCompact: CGFloat = 118
+        public static let hardwareTwoColumnMinWidth: CGFloat = 540
+    }
 }
 
 // MARK: - Available-Space Regime Classifier
@@ -188,6 +217,27 @@ extension View {
         } else {
             self
         }
+    }
+    
+    /// Applies minimum/ideal modal sheet dimensions strictly on macOS so desktop sheets keep
+    /// generous framing while iOS/iPadOS sheets conform cleanly to the system modal frame.
+    @ViewBuilder
+    public func macSheetMinFrame(
+        minWidth: CGFloat,
+        minHeight: CGFloat,
+        idealWidth: CGFloat? = nil,
+        idealHeight: CGFloat? = nil
+    ) -> some View {
+        #if os(macOS)
+        self.frame(
+            minWidth: minWidth,
+            idealWidth: idealWidth,
+            minHeight: minHeight,
+            idealHeight: idealHeight
+        )
+        #else
+        self
+        #endif
     }
 }
 

@@ -20,33 +20,61 @@ public struct HardwareSettingsSheet: View {
     }
     
     public var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            headerBar
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .background(Color.appOverlay)
+        GeometryReader { proxy in
+            let viewport = ViewportRegime(size: proxy.size)
+            let isCompact = viewport.isCompact
+            let hPad = isCompact
+                ? Theme.Sheet.headerHorizontalPaddingCompact
+                : Theme.Sheet.headerHorizontalPaddingRegular
+            let headerVPad = viewport.isCompactHeight
+                ? Theme.Sheet.headerVerticalPaddingCompact
+                : Theme.Sheet.headerVerticalPaddingRegular
+            let bodyPad = isCompact
+                ? Theme.Sheet.bodyPaddingCompact
+                : Theme.Sheet.bodyPaddingRegular
+            let sectionSpacing = viewport.isCompactHeight
+                ? Theme.Sheet.sectionSpacingCompact
+                : Theme.Sheet.sectionSpacingRegular
+            let twoColumnSlots = proxy.size.width >= Theme.Sheet.hardwareTwoColumnMinWidth
             
-            Divider().background(Theme.Border.subtle)
-            
-            // Radio Health Banner (if unauthorized or powered off)
-            if bleManager.centralState == .unauthorized || bleManager.centralState == .poweredOff {
-                radioStatusBanner
-            }
-            
-            // Content
-            ScrollView {
-                VStack(spacing: 24) {
-                    // 1. Paired Hardware Slots
-                    activeSlotsSection
-                    
-                    // 2. Discovered Devices & Pairing
-                    discoveredDevicesSection
+            VStack(spacing: 0) {
+                // Pinned Header
+                headerBar(isCompact: isCompact)
+                    .padding(.horizontal, hPad)
+                    .padding(.vertical, headerVPad)
+                    .background(Color.appOverlay)
+                
+                Divider().background(Theme.Border.subtle)
+                
+                // Radio Health Banner (if unauthorized or powered off)
+                if bleManager.centralState == .unauthorized || bleManager.centralState == .poweredOff {
+                    radioStatusBanner(hPad: hPad)
                 }
-                .padding(24)
+                
+                // Scrollable Content
+                ScrollView {
+                    VStack(spacing: sectionSpacing) {
+                        // 1. Paired Hardware Slots
+                        activeSlotsSection(
+                            twoColumn: twoColumnSlots,
+                            isCompactHeight: viewport.isCompactHeight
+                        )
+                        
+                        // 2. Discovered Devices & Pairing
+                        discoveredDevicesSection(isCompactHeight: viewport.isCompactHeight)
+                    }
+                    .padding(bodyPad)
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color.appCanvas)
         }
-        .frame(minWidth: 620, minHeight: 520)
+        .macSheetMinFrame(
+            minWidth: Theme.Sheet.macHardwareMinSize.width,
+            minHeight: Theme.Sheet.macHardwareMinSize.height,
+            idealWidth: Theme.Sheet.macHardwareIdealSize.width,
+            idealHeight: Theme.Sheet.macHardwareIdealSize.height
+        )
         .background(Color.appCanvas)
         .onAppear {
             if bleManager.isBluetoothReady {
@@ -65,15 +93,15 @@ public struct HardwareSettingsSheet: View {
     
     // MARK: - Header
     
-    private var headerBar: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Bluetooth Devices")
-                    .font(.title3.weight(.black))
-                    .foregroundStyle(.white)
-            }
+    private func headerBar(isCompact: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text("Bluetooth Devices")
+                .font((isCompact ? Font.headline : Font.title3).weight(.black))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
             
-            Spacer()
+            Spacer(minLength: 8)
             
             Button(action: toggleScan) {
                 HStack(spacing: 6) {
@@ -88,31 +116,33 @@ public struct HardwareSettingsSheet: View {
                     }
                 }
                 .font(.system(size: 11, weight: .bold))
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, isCompact ? 10 : 12)
+                .padding(.vertical, isCompact ? 5 : 6)
             }
             .buttonStyle(.bordered)
             .tint(.secondary)
             .disabled(!bleManager.isBluetoothReady)
+            .fixedSize()
             
             // High-Contrast Primary Done Button
             Button(action: { dismiss() }) {
                 Text("Done")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.black)
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 7)
+                    .padding(.horizontal, isCompact ? 14 : 18)
+                    .padding(.vertical, isCompact ? 6 : 7)
                     .background(Color.white)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             }
             .buttonStyle(.plain)
-            .padding(.leading, 8)
+            .fixedSize()
+            .padding(.leading, 4)
         }
     }
     
     // MARK: - Radio Status Banner
     
-    private var radioStatusBanner: some View {
+    private func radioStatusBanner(hPad: CGFloat) -> some View {
         HStack(spacing: 12) {
             Image(systemName: bleManager.centralState == .unauthorized ? "lock.shield.fill" : "bolt.slash.fill")
                 .font(.system(size: 14))
@@ -129,7 +159,7 @@ public struct HardwareSettingsSheet: View {
                     .foregroundStyle(.secondary)
             }
             
-            Spacer()
+            Spacer(minLength: 6)
             
             if bleManager.centralState == .unauthorized {
                 Button("Open Settings") {
@@ -142,9 +172,10 @@ public struct HardwareSettingsSheet: View {
                 .background(Color.white)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                 .buttonStyle(.plain)
+                .fixedSize()
             }
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, hPad)
         .padding(.vertical, 10)
         .background(Color.orange.opacity(0.12))
         .overlay(
@@ -169,37 +200,68 @@ public struct HardwareSettingsSheet: View {
     
     // MARK: - Paired Slots
     
-    private var activeSlotsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func activeSlotsSection(twoColumn: Bool, isCompactHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             Text("PAIRED DEVICES")
                 .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .foregroundStyle(.secondary)
             
-            HStack(spacing: 14) {
-                deviceSlotCard(
-                    role: .scale,
-                    title: "SCALE",
-                    icon: "scalemass.fill",
-                    slot: bleManager.slots[.scale]
-                )
-                
-                deviceSlotCard(
-                    role: .pressure,
-                    title: "PRESSURE DEVICE",
-                    icon: "gauge.with.dots.needle.bottom.50percent",
-                    slot: bleManager.slots[.pressure]
-                )
+            if twoColumn {
+                HStack(spacing: isCompactHeight ? 10 : 14) {
+                    deviceSlotCard(
+                        role: .scale,
+                        title: "SCALE",
+                        icon: "scalemass.fill",
+                        slot: bleManager.slots[.scale],
+                        isCompactHeight: isCompactHeight
+                    )
+                    
+                    deviceSlotCard(
+                        role: .pressure,
+                        title: "PRESSURE DEVICE",
+                        icon: "gauge.with.dots.needle.bottom.50percent",
+                        slot: bleManager.slots[.pressure],
+                        isCompactHeight: isCompactHeight
+                    )
+                }
+            } else {
+                VStack(spacing: 10) {
+                    deviceSlotCard(
+                        role: .scale,
+                        title: "SCALE",
+                        icon: "scalemass.fill",
+                        slot: bleManager.slots[.scale],
+                        isCompactHeight: isCompactHeight
+                    )
+                    
+                    deviceSlotCard(
+                        role: .pressure,
+                        title: "PRESSURE DEVICE",
+                        icon: "gauge.with.dots.needle.bottom.50percent",
+                        slot: bleManager.slots[.pressure],
+                        isCompactHeight: isCompactHeight
+                    )
+                }
             }
         }
     }
     
     @ViewBuilder
-    private func deviceSlotCard(role: BLEDeviceRole, title: String, icon: String, slot: ActiveDeviceSlot?) -> some View {
+    private func deviceSlotCard(
+        role: BLEDeviceRole,
+        title: String,
+        icon: String,
+        slot: ActiveDeviceSlot?,
+        isCompactHeight: Bool
+    ) -> some View {
         let isConnected = slot?.isConnected == true
         let isPaired = slot?.id != nil
         let themeColor: Color = role == .scale ? Color.telemetryWeight : Color.telemetryPressure
+        let minCardHeight = isCompactHeight
+            ? Theme.Sheet.hardwareCardMinHeightCompact
+            : Theme.Sheet.hardwareCardMinHeightRegular
         
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             HStack {
                 HStack(spacing: 6) {
                     Image(systemName: icon)
@@ -208,9 +270,10 @@ public struct HardwareSettingsSheet: View {
                     Text(title)
                         .font(.system(size: 10, weight: .black, design: .monospaced))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                 }
                 
-                Spacer()
+                Spacer(minLength: 4)
                 
                 HStack(spacing: 4) {
                     Circle()
@@ -220,6 +283,7 @@ public struct HardwareSettingsSheet: View {
                         .font(.system(size: 8, weight: .heavy, design: .monospaced))
                         .foregroundStyle(isConnected ? .green : (isPaired ? .orange : .secondary))
                 }
+                .fixedSize()
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)
                 .background(Color.white.opacity(0.04))
@@ -227,22 +291,23 @@ public struct HardwareSettingsSheet: View {
             }
             
             if isConnected, let slot = slot {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: isCompactHeight ? 2 : 4) {
                     Text(slot.name ?? "Connected Device")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: isCompactHeight ? 13 : 14, weight: .bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                     
                     if role == .scale, let weight = slot.lastReading?.weightGrams {
                         Text(String(format: "%.1f g", weight))
-                            .font(.system(size: 28, weight: .black, design: .rounded).monospacedDigit())
+                            .font(.system(size: isCompactHeight ? 22 : 28, weight: .black, design: .rounded).monospacedDigit())
                             .foregroundStyle(themeColor)
                     } else if role == .pressure, let pressure = slot.lastReading?.pressureBar {
                         Text(String(format: "%.2f bar", pressure))
-                            .font(.system(size: 28, weight: .black, design: .rounded).monospacedDigit())
+                            .font(.system(size: isCompactHeight ? 22 : 28, weight: .black, design: .rounded).monospacedDigit())
                             .foregroundStyle(themeColor)
                     } else {
                         Text("--")
-                            .font(.system(size: 28, weight: .black, design: .rounded).monospacedDigit())
+                            .font(.system(size: isCompactHeight ? 22 : 28, weight: .black, design: .rounded).monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -294,16 +359,19 @@ public struct HardwareSettingsSheet: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.telemetryAlert)
                 }
+                .frame(minHeight: 24)
             } else if isPaired {
                 VStack(alignment: .leading, spacing: 6) {
-                    Spacer(minLength: 8)
+                    Spacer(minLength: isCompactHeight ? 2 : 8)
                     Text(slot?.name ?? "Saved Device")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(.white)
+                        .lineLimit(1)
                     Text("Looking for signal... Turn device on to connect.")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
-                    Spacer(minLength: 8)
+                        .lineLimit(2)
+                    Spacer(minLength: isCompactHeight ? 2 : 8)
                 }
                 
                 Divider().background(Theme.Border.hair)
@@ -318,22 +386,23 @@ public struct HardwareSettingsSheet: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(Color.telemetryAlert)
                 }
+                .frame(minHeight: 24)
             } else {
-                VStack(spacing: 8) {
-                    Spacer(minLength: 12)
+                VStack(spacing: isCompactHeight ? 4 : 8) {
+                    Spacer(minLength: isCompactHeight ? 4 : 12)
                     Text("No \(role.rawValue) Paired")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(.secondary)
                     Text("Select a discovered device below")
                         .font(.system(size: 10))
                         .foregroundStyle(.tertiary)
-                    Spacer(minLength: 12)
+                    Spacer(minLength: isCompactHeight ? 4 : 12)
                 }
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 180)
+        .padding(isCompactHeight ? 10 : 14)
+        .frame(maxWidth: .infinity, minHeight: minCardHeight)
         .background(Color.appCard)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
@@ -344,8 +413,8 @@ public struct HardwareSettingsSheet: View {
     
     // MARK: - Discovered Devices Section
     
-    private var discoveredDevicesSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
+    private func discoveredDevicesSection(isCompactHeight: Bool) -> some View {
+        VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             HStack {
                 Text("DISCOVERED DEVICES")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
@@ -376,7 +445,7 @@ public struct HardwareSettingsSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.vertical, 32)
+                    .padding(.vertical, isCompactHeight ? 18 : 32)
                     Spacer()
                 }
                 .background(Color.white.opacity(0.02))
@@ -402,6 +471,7 @@ public struct HardwareSettingsSheet: View {
                 Text(device.name)
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
+                    .lineLimit(1)
                 Text(device.role == .scale ? "Scale" : "Pressure Device")
                     .font(.system(size: 9, design: .monospaced))
                     .foregroundStyle(.tertiary)
@@ -426,6 +496,7 @@ public struct HardwareSettingsSheet: View {
             .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
             .buttonStyle(.plain)
+            .fixedSize()
         }
         .padding(10)
         .background(Color.white.opacity(0.03))
