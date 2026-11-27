@@ -237,6 +237,12 @@ public struct ShotHistoryBrowserView: View {
                             Label("Replay", systemImage: "play.circle")
                         }
                         
+                        Button {
+                            shotForProfileAudit = shot
+                        } label: {
+                            Label("Profile", systemImage: "list.bullet.rectangle")
+                        }
+                        
                         Divider()
                         
                         Button(role: .destructive) {

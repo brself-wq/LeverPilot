@@ -30,6 +30,16 @@ public struct ProfileVariableOverridesView: View {
     // Working Profile Variables mapped by variable key
     @State private var variableValues: [String: Double]
     
+    // Check if the current draft values match the immutable base profile specification
+    private var isAtDefaults: Bool {
+        abs(finalWeight - baseProfile.finalWeight) < 0.05 &&
+        abs(temperature - baseProfile.temperature) < 0.05 &&
+        abs(doseWeight - defaultDose) < 0.05 &&
+        baseProfile.variables.allSatisfy { v in
+            abs((variableValues[v.key] ?? v.value) - v.value) < 0.05
+        }
+    }
+    
     public init(
         baseProfile: Profile,
         defaultDose: Double = 18.0,
@@ -153,7 +163,7 @@ public struct ProfileVariableOverridesView: View {
             
             Spacer(minLength: 8)
             
-            Button(action: onRevert) {
+            Button(action: revertDraftToDefaults) {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.counterclockwise")
                     Text("Revert to Profile Defaults")
@@ -164,8 +174,23 @@ public struct ProfileVariableOverridesView: View {
                 .padding(.vertical, isCompact ? 4 : 6)
             }
             .buttonStyle(.bordered)
-            .tint(.secondary)
+            .tint(isAtDefaults ? .secondary.opacity(0.5) : .secondary)
+            .disabled(isAtDefaults)
             .fixedSize()
+        }
+    }
+    
+    private func revertDraftToDefaults() {
+        withAnimation(.easeInOut(duration: 0.2)) {
+            finalWeight = baseProfile.finalWeight
+            temperature = baseProfile.temperature
+            doseWeight = defaultDose
+            
+            var resetVars: [String: Double] = [:]
+            for v in baseProfile.variables {
+                resetVars[v.key] = v.value
+            }
+            variableValues = resetVars
         }
     }
     
@@ -307,6 +332,12 @@ public struct ProfileVariableOverridesView: View {
     }
     
     private func apply(mode: ApplyMode) {
+        // If the barista reverted to defaults and is saving, trigger clean removal of overrides
+        if isAtDefaults && mode == .persist {
+            onRevert()
+            return
+        }
+        
         var modified = baseProfile
         modified.finalWeight = finalWeight
         modified.temperature = temperature
