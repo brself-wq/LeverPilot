@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		B55B26DC3054331600C1DBE2 /* EspressoBLE in Frameworks */ = {isa = PBXBuildFile; productRef = B55B26DB3054331600C1DBE2 /* EspressoBLE */; };
+		B590C98F30ACBC72002E4353 /* MeticulousProtocolContract.md in Resources */ = {isa = PBXBuildFile; fileRef = B590C98E30ACBC72002E4353 /* MeticulousProtocolContract.md */; };
 		B5996445304F462100341BC9 /* MeticulousProfile in Frameworks */ = {isa = PBXBuildFile; productRef = B5996444304F462100341BC9 /* MeticulousProfile */; };
 		B5B10100304A37E900F70661 /* MeticulousProfile in Frameworks */ = {isa = PBXBuildFile; productRef = B5B100FF304A37E900F70661 /* MeticulousProfile */; };
 		B5DDC0AA3068308F0095F5B5 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = B5DDC0A9306830870095F5B5 /* LICENSE */; };
@@ -37,6 +38,8 @@
 		B57F9DAC30532AC10057BAF1 /* ADR-005-FiniteStateMachine.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ADR-005-FiniteStateMachine.md"; sourceTree = "<group>"; };
 		B57FD03F305F2630001FECFB /* ADR-007-BeanconquerorHandoff.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ADR-007-BeanconquerorHandoff.md"; sourceTree = "<group>"; };
 		B57FD040305F2699001FECFB /* ADR-008-SettingsAndInvariantBoundaries.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = "ADR-008-SettingsAndInvariantBoundaries.md"; sourceTree = "<group>"; };
+		B590C98D30ACBB89002E4353 /* GapAnalysis_M6_Track4.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = GapAnalysis_M6_Track4.md; sourceTree = "<group>"; };
+		B590C98E30ACBC72002E4353 /* MeticulousProtocolContract.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = MeticulousProtocolContract.md; sourceTree = "<group>"; };
 		B5996437304F42DF00341BC9 /* LeverPilotTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LeverPilotTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B5996446304F4B9200341BC9 /* LeverPilot.xctestplan */ = {isa = PBXFileReference; lastKnownFileType = text; path = LeverPilot.xctestplan; sourceTree = "<group>"; };
 		B5B100DE304A370300F70661 /* LeverPilot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LeverPilot.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -128,11 +131,13 @@
 		B57F2C743052D2B1009DBA78 /* Docs */ = {
 			isa = PBXGroup;
 			children = (
+				B590C98D30ACBB89002E4353 /* GapAnalysis_M6_Track4.md */,
 				B57F2CCE3052D86A009DBA78 /* meticulous */,
 				B57F2C703052D2B1009DBA78 /* ADR */,
 				B57F2C713052D2B1009DBA78 /* ARCHITECTURE.md */,
 				B57F2C723052D2B1009DBA78 /* COMPLIANCE_OEPF.md */,
 				B57F2C733052D2B1009DBA78 /* GLOSSARY.md */,
+				B590C98E30ACBC72002E4353 /* MeticulousProtocolContract.md */,
 			);
 			path = Docs;
 			sourceTree = "<group>";
@@ -274,6 +279,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B590C98F30ACBC72002E4353 /* MeticulousProtocolContract.md in Resources */,
 				B5DDC0AA3068308F0095F5B5 /* LICENSE in Resources */,
 				B5DDC0AC306830B10095F5B5 /* README.md in Resources */,
 			);
@@ -521,8 +527,8 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
@@ -582,8 +588,8 @@
 				"INFOPLIST_KEY_UILaunchScreen_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphoneos*]" = UIStatusBarStyleDefault;
 				"INFOPLIST_KEY_UIStatusBarStyle[sdk=iphonesimulator*]" = UIStatusBarStyleDefault;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
-				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
 				IPHONEOS_DEPLOYMENT_TARGET = 26.5;
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
