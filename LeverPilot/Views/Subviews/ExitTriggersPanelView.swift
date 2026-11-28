@@ -25,7 +25,7 @@ public struct ExitTriggersPanelView: View {
     private func itemColor(for item: ExitTriggerProgressItem) -> Color {
         // Both weight overruns and the completed target state glow in Blonding Amber
         if item.label == "Profile Complete" || (item.sensorKey == .weight && item.progress >= 1.0) {
-            return Color.blondingAmber
+            return Theme.Telemetry.blondingAmber
         }
         return item.sensorKey.themeColor
     }
@@ -33,7 +33,7 @@ public struct ExitTriggersPanelView: View {
     private func strokeColor(for item: ExitTriggerProgressItem) -> Color {
         guard item.isLeading else { return Color.clear }
         if item.label == "Profile Complete" || (item.sensorKey == .weight && item.progress >= 1.0) {
-            return Color.blondingAmber.opacity(0.4)
+            return Theme.Telemetry.blondingAmber.opacity(0.4)
         }
         return themeColor.opacity(0.4)
     }
@@ -50,7 +50,7 @@ public struct ExitTriggersPanelView: View {
                     let leadingColor = itemColor(for: leading)
                     
                     Text("\(leading.label.uppercased()) LEADING (\(Int(leading.progress * 100))%)")
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .font(.system(size: 11, weight: .black, design: .monospaced).monospacedDigit())
                         .foregroundStyle(leadingColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -83,8 +83,8 @@ public struct ExitTriggersPanelView: View {
                                     .minimumScaleFactor(0.8)
                                 Spacer(minLength: 4)
                                 Text("\(item.currentString) / \(item.targetString)")
-                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(isBlonding ? Color.blondingAmber : .secondary)
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced).monospacedDigit())
+                                    .foregroundStyle(isBlonding ? Theme.Telemetry.blondingAmber : .secondary)
                                     .lineLimit(1)
                                     .minimumScaleFactor(0.75)
                             }
@@ -93,27 +93,27 @@ public struct ExitTriggersPanelView: View {
                                 let clampedRatio = CGFloat(min(1.0, max(0.0, item.progress)))
                                 ZStack(alignment: .leading) {
                                     RoundedRectangle(cornerRadius: 3)
-                                        .fill(Color.white.opacity(0.08))
+                                        .fill(Theme.Surface.track)
                                     RoundedRectangle(cornerRadius: 3)
-                                        .fill(item.isLeading ? color : Color.white.opacity(0.3))
+                                        .fill(item.isLeading ? color : Theme.Border.active)
                                         .frame(width: geo.size.width * clampedRatio)
                                 }
                             }
                             .frame(height: 5)
                         }
                         .padding(8)
-                        .background(Color.white.opacity(item.isLeading ? 0.05 : 0.02))
+                        .background(item.isLeading ? Theme.Surface.control : Theme.Surface.wellSubtle)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 6)
+                            RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
                                 .stroke(strokeColor(for: item), lineWidth: 1)
                         )
-                        .cornerRadius(6)
                     }
                 }
             }
         }
         .padding(10)
-        .background(Color.white.opacity(0.04))
-        .cornerRadius(10)
+        .background(Theme.Surface.well)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.wellRadius))
     }
 }

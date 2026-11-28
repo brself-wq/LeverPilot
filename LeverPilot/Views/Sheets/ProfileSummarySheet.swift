@@ -121,12 +121,12 @@ public struct ProfileSummarySheet: View {
                         .fixedSize()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.12))
+                        .background(Theme.Surface.pillHighlight)
                         .clipShape(Capsule())
                     }
                 }
                 
-                // Single-Line Recipe Shorthand: Temp · Dose In ➔ Yield Out · Ratio
+                // Single-Line Profile Shorthand: Temp · Dose In ➔ Final Weight Out · Ratio
                 recipeShorthandLine
             }
             
@@ -141,43 +141,40 @@ public struct ProfileSummarySheet: View {
         }
     }
     
-    // MARK: - Recipe Shorthand Line
+    // MARK: - Profile Shorthand Line
     
     private var recipeShorthandLine: some View {
         let isTempDiff = abs(profile.temperature - baseProfile.temperature) > 0.1
         let isDoseDiff = abs(dose - defaultDose) > 0.05
-        let isYieldDiff = abs(profile.finalWeight - baseProfile.finalWeight) > 0.05
+        let isWeightDiff = abs(profile.finalWeight - baseProfile.finalWeight) > 0.05
         
         return HStack(spacing: 6) {
             // Temperature
             HStack(spacing: 3) {
-                Text(String(format: "%.0f°C", profile.temperature))
+                Text(DisplayFormatter.temperature(profile.temperature))
                     .foregroundStyle(.secondary)
                 if isTempDiff {
-                    Text(String(format: "(~~%.0f°C~~)", baseProfile.temperature))
-                        .foregroundStyle(.tertiary)
+                    strikethroughDiff(DisplayFormatter.temperature(baseProfile.temperature))
                 }
             }
             
             Text("·").foregroundStyle(.tertiary)
             
-            // Dose In ➔ Yield Out
+            // Dose In ➔ Final Weight Out
             HStack(spacing: 4) {
-                Text(String(format: "%.1fg", dose))
+                Text(DisplayFormatter.grams(dose, places: 1))
                     .foregroundStyle(.white.opacity(0.85))
                 if isDoseDiff {
-                    Text(String(format: "(~~%.1fg~~)", defaultDose))
-                        .foregroundStyle(.tertiary)
+                    strikethroughDiff(DisplayFormatter.grams(defaultDose, places: 1))
                 }
                 
                 Text("In ➔")
                     .foregroundStyle(.tertiary)
                 
-                Text(String(format: "%.1fg", profile.finalWeight))
+                Text(DisplayFormatter.grams(profile.finalWeight, places: 1))
                     .foregroundStyle(.white.opacity(0.85))
-                if isYieldDiff {
-                    Text(String(format: "(~~%.1fg~~)", baseProfile.finalWeight))
-                        .foregroundStyle(.tertiary)
+                if isWeightDiff {
+                    strikethroughDiff(DisplayFormatter.grams(baseProfile.finalWeight, places: 1))
                 }
                 Text("Out")
                     .foregroundStyle(.tertiary)
@@ -186,13 +183,22 @@ public struct ProfileSummarySheet: View {
             Text("·").foregroundStyle(.tertiary)
             
             // Ratio
-            Text(brewRatio(dose: dose, yield: profile.finalWeight))
+            Text(DisplayFormatter.brewRatio(dose: dose, output: profile.finalWeight))
                 .fontWeight(.bold)
                 .foregroundStyle(.white.opacity(0.9))
         }
-        .font(.system(size: 11, design: .monospaced))
+        .font(.system(size: 11, design: .monospaced).monospacedDigit())
         .lineLimit(1)
         .minimumScaleFactor(0.8)
+    }
+    
+    private func strikethroughDiff(_ value: String) -> some View {
+        HStack(spacing: 0) {
+            Text("(")
+            Text(value).strikethrough()
+            Text(")")
+        }
+        .foregroundStyle(.tertiary)
     }
     
     // MARK: - Stage Breadcrumb Sequence Bar (Scrollable for 5+ Stages)
@@ -201,8 +207,8 @@ public struct ProfileSummarySheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(profile.stages.enumerated()), id: \.offset) { index, stage in
-                    Text(stage.name.uppercased())
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    Text(stage.name)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
                     
                     if index < profile.stages.count - 1 {
@@ -232,6 +238,7 @@ public struct ProfileSummarySheet: View {
     private func stagePodCard(index: Int, stage: Stage) -> some View {
         let isPressure = stage.type == .pressure
         let swatchColor = isPressure ? Theme.Telemetry.pressure : Theme.Telemetry.flow
+        let unit = DisplayFormatter.normalizedUnit(unitLabels[stage.type.rawValue])
         
         return VStack(alignment: .leading, spacing: 6) {
             // Row 1: CATEGORY (STAGE 01) & Limit Chip
@@ -244,8 +251,8 @@ public struct ProfileSummarySheet: View {
                 
                 if let limits = stage.limits, !limits.isEmpty {
                     Text(limits.map { formattedLimit($0) }.joined(separator: ", "))
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.orange.opacity(0.85))
+                        .font(.system(size: 8, weight: .bold, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(Theme.Telemetry.warning.opacity(0.9))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                 }
@@ -257,8 +264,8 @@ public struct ProfileSummarySheet: View {
                     .fill(swatchColor)
                     .frame(width: 10, height: 2.5)
                 
-                Text(stage.name.uppercased())
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                Text(stage.name)
+                    .font(.system(size: 12, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
@@ -266,14 +273,16 @@ public struct ProfileSummarySheet: View {
             // Row 3: BIG TARGET VALUE & UNIT
             HStack(alignment: .lastTextBaseline, spacing: 3) {
                 Text(formattedTargetValue(stage))
-                    .font(.system(size: 20, weight: .black, design: .monospaced))
+                    .font(.system(size: 20, weight: .black, design: .monospaced).monospacedDigit())
                     .foregroundStyle(swatchColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                 
-                Text(unitLabels[stage.type.rawValue]?.uppercased() ?? "")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
                 
                 if stage.dynamics.interpolation == .curve {
                     Text("(CURVE)")
@@ -287,25 +296,25 @@ public struct ProfileSummarySheet: View {
             // Row 4: EXIT CONDITIONS (Wraps cleanly instead of truncating)
             if let triggers = stage.exitTriggers, !triggers.isEmpty {
                 HStack(alignment: .top, spacing: 4) {
-                    Text("EXIT:")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
+                    Text("Exit:")
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(.tertiary)
                     
                     Text(triggers.map { formattedExitTrigger($0) }.joined(separator: " • "))
-                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .font(.system(size: 9, weight: .medium, design: .monospaced).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
-                Text("NO EXIT TRIGGER")
-                    .font(.system(size: 8, weight: .bold, design: .monospaced))
+                Text("No exit trigger")
+                    .font(.system(size: 9, weight: .medium, design: .monospaced))
                     .foregroundStyle(.tertiary)
             }
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Theme.Surface.card)
-        .cornerRadius(Theme.Layout.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                 .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -331,7 +340,7 @@ public struct ProfileSummarySheet: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card)
-        .cornerRadius(Theme.Layout.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                 .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -341,10 +350,7 @@ public struct ProfileSummarySheet: View {
     private func variableChip(_ variable: Variable) -> some View {
         let baseVar = baseProfile.variables.first(where: { $0.key == variable.key })
         let isDiff = baseVar != nil && abs(variable.value - (baseVar?.value ?? variable.value)) > 0.001
-        let unit = unitLabels[variable.type.rawValue] ?? ""
-        let valString = variable.value.truncatingRemainder(dividingBy: 1) == 0
-            ? String(format: "%.0f", variable.value)
-            : String(format: "%.1f", variable.value)
+        let rawUnit = unitLabels[variable.type.rawValue]
         
         return HStack(spacing: 4) {
             if isDiff {
@@ -357,24 +363,19 @@ public struct ProfileSummarySheet: View {
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(.secondary)
             
-            Text("\(valString)\(unit)")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+            Text(DisplayFormatter.inlineCompact(variable.value, unit: rawUnit))
+                .font(.system(size: 10, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundStyle(.white)
             
             if isDiff, let base = baseVar {
-                let baseValString = base.value.truncatingRemainder(dividingBy: 1) == 0
-                    ? String(format: "%.0f", base.value)
-                    : String(format: "%.1f", base.value)
-                
-                Text("(~~\(baseValString)\(unit)~~)")
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(.tertiary)
+                strikethroughDiff(DisplayFormatter.inlineCompact(base.value, unit: rawUnit))
+                    .font(.system(size: 9, design: .monospaced).monospacedDigit())
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Color.white.opacity(isDiff ? 0.08 : 0.03))
-        .cornerRadius(Theme.Layout.controlRadius)
+        .background(isDiff ? Theme.Surface.track : Theme.Surface.wellSubtle)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
     }
     
     // MARK: - Description Card
@@ -393,7 +394,7 @@ public struct ProfileSummarySheet: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card)
-        .cornerRadius(Theme.Layout.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                 .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -401,11 +402,6 @@ public struct ProfileSummarySheet: View {
     }
     
     // MARK: - Helpers & Formatters
-    
-    private func brewRatio(dose: Double, yield: Double) -> String {
-        guard dose > 0 else { return "1:—" }
-        return String(format: "1:%.1f", yield / dose)
-    }
     
     private func formattedTargetValue(_ stage: Stage) -> String {
         let points = stage.dynamics.points
@@ -416,15 +412,15 @@ public struct ProfileSummarySheet: View {
         
         if let s = startNum, let e = endNum {
             if abs(s - e) < 0.05 {
-                return String(format: "%.1f", s)
+                return DisplayFormatter.compactDecimal(s)
             } else {
-                return String(format: "%.1f ➔ %.1f", s, e)
+                return "\(DisplayFormatter.compactDecimal(s)) ➔ \(DisplayFormatter.compactDecimal(e))"
             }
         }
         
-        let startText = startNum.map { String(format: "%.1f", $0) }
+        let startText = startNum.map { DisplayFormatter.compactDecimal($0) }
             ?? (points.first?.y.variableKey.map { "$\($0)" })
-        let endText = endNum.map { String(format: "%.1f", $0) }
+        let endText = endNum.map { DisplayFormatter.compactDecimal($0) }
             ?? (points.last?.y.variableKey.map { "$\($0)" })
         
         if let s = startText, let e = endText {
@@ -434,25 +430,30 @@ public struct ProfileSummarySheet: View {
     }
     
     private func formattedExitTrigger(_ trigger: ExitTrigger) -> String {
-        let valString: String
+        let rawUnit = unitLabels[trigger.type.rawValue]
+        let valueWithUnit: String
         if let num = trigger.value.numericValue {
-            valString = String(format: "%.1f", num)
+            valueWithUnit = DisplayFormatter.inlineCompact(num, unit: rawUnit)
         } else if let key = trigger.value.variableKey {
-            valString = "$\(key)"
+            valueWithUnit = DisplayFormatter.inlineVariable(key, unit: rawUnit)
         } else {
-            valString = "—"
+            valueWithUnit = "—"
         }
         
-        let unit = unitLabels[trigger.type.rawValue] ?? ""
-        let symbol = trigger.resolvedComparison.rawValue
-        
-        return "\(trigger.type.displayName) \(symbol) \(valString)\(unit)"
+        let symbol = DisplayFormatter.comparisonSymbol(trigger.resolvedComparison.rawValue)
+        return "\(trigger.type.displayName) \(symbol) \(valueWithUnit)"
     }
     
     private func formattedLimit(_ limit: Limit) -> String {
-        let valString = limit.value.numericValue.map { String(format: "%.1f", $0) }
-            ?? (limit.value.variableKey.map { "$\($0)" } ?? "—")
-        let unit = unitLabels[limit.type.rawValue] ?? ""
-        return "Limit ≤ \(valString)\(unit)"
+        let rawUnit = unitLabels[limit.type.rawValue]
+        let valueWithUnit: String
+        if let num = limit.value.numericValue {
+            valueWithUnit = DisplayFormatter.inlineCompact(num, unit: rawUnit)
+        } else if let key = limit.value.variableKey {
+            valueWithUnit = DisplayFormatter.inlineVariable(key, unit: rawUnit)
+        } else {
+            valueWithUnit = "—"
+        }
+        return "Limit ≤ \(valueWithUnit)"
     }
 }

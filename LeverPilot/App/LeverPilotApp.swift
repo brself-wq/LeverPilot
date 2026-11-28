@@ -324,14 +324,14 @@ struct LeverPilotApp: App {
                         Text("Discard Shot")
                     }
                     .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color(red: 1.0, green: 0.42, blue: 0.42))
+                    .foregroundStyle(Theme.Telemetry.alert)
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(Color.red.opacity(0.12))
+                    .background(Theme.Telemetry.alert.opacity(0.12))
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
                     .overlay(
                         RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
-                            .strokeBorder(Color(red: 1.0, green: 0.42, blue: 0.42).opacity(0.4), lineWidth: 1)
+                            .strokeBorder(Theme.Telemetry.alert.opacity(0.4), lineWidth: 1)
                     )
                     .contentShape(Rectangle())
                 }
@@ -347,11 +347,11 @@ struct LeverPilotApp: App {
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
-                        .background(Color.white.opacity(0.08))
+                        .background(Theme.Surface.track)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
                         .overlay(
                             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
-                                .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+                                .strokeBorder(Theme.Border.subtle, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
                 }

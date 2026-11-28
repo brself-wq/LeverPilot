@@ -6,11 +6,6 @@
 import SwiftUI
 import MeticulousProfile
 
-extension Color {
-    /// Warm crema-blonde tone signaling target yield reached/overrun without error alarm
-    public static let blondingAmber = Color(red: 0.90, green: 0.66, blue: 0.34)
-}
-
 public struct LeftCockpitView: View {
     let frame: GuidanceFrame
     let displayElapsedTime: Double
@@ -44,7 +39,7 @@ public struct LeftCockpitView: View {
     
     private var cardStrokeStyle: AnyShapeStyle {
         if isOverrun {
-            return AnyShapeStyle(Color.blondingAmber.opacity(0.35))
+            return AnyShapeStyle(Theme.Telemetry.blondingAmber.opacity(0.35))
         } else {
             return AnyShapeStyle(Theme.Border.glassGradient)
         }
@@ -65,9 +60,9 @@ public struct LeftCockpitView: View {
     
     private var unitString: String {
         switch frame.activeMetric {
-        case .pressure: return "bar"
-        case .flow:     return "mL/s"
-        case .power:    return "%"
+        case .pressure: return DisplayFormatter.normalizedUnit("bar")
+        case .flow:     return DisplayFormatter.normalizedUnit("ml/s")
+        case .power:    return DisplayFormatter.normalizedUnit("%")
         default:        return ""
         }
     }
@@ -83,11 +78,11 @@ public struct LeftCockpitView: View {
                         Image(systemName: "timer")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
-                        Text(String(format: "%04.1fs", displayElapsedTime))
+                        Text(DisplayFormatter.paddedSeconds(displayElapsedTime))
                             .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.primary)
                     }
-                    Text("Stage: \(String(format: "%.1fs", displayStageTime))")
+                    Text("Stage: \(DisplayFormatter.seconds(displayStageTime, places: 1))")
                         .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -98,20 +93,20 @@ public struct LeftCockpitView: View {
                     HStack(spacing: 4) {
                         Image(systemName: "scalemass.fill")
                             .font(.system(size: 10))
-                            .foregroundStyle(isOverrun ? Color.blondingAmber : .secondary)
-                        Text(String(format: "%.1fg", displayActualWeight))
+                            .foregroundStyle(isOverrun ? Theme.Telemetry.blondingAmber : .secondary)
+                        Text(DisplayFormatter.grams(displayActualWeight, places: 1))
                             .font(.system(size: 13, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(isOverrun ? Color.blondingAmber : Color.telemetryWeight)
+                            .foregroundStyle(isOverrun ? Theme.Telemetry.blondingAmber : Color.telemetryWeight)
                     }
-                    Text(finalWeightTarget > 0 ? "Target: \(String(format: "%.1fg", finalWeightTarget))" : "Target: --")
+                    Text(finalWeightTarget > 0 ? "Target: \(DisplayFormatter.grams(finalWeightTarget, places: 1))" : "Target: --")
                         .font(.system(size: 10, weight: isOverrun ? .bold : .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(isOverrun ? Color.blondingAmber.opacity(0.85) : .secondary)
+                        .foregroundStyle(isOverrun ? Theme.Telemetry.blondingAmber.opacity(0.85) : .secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, isCompactHeight ? 4 : 6)
-            .background(Color.white.opacity(0.04))
+            .background(Theme.Surface.well)
             .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
@@ -122,17 +117,16 @@ public struct LeftCockpitView: View {
             
             // Active Stage Maneuver: Title + Mode Badge
             HStack {
-                Text(frame.stageName.uppercased())
-                    .font(.caption2)
-                    .fontWeight(.black)
-                    .foregroundStyle(.secondary)
+                Text(frame.stageName)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white.opacity(0.9))
                     .lineLimit(1)
                 Spacer()
                 HStack(spacing: 4) {
                     Image(systemName: themeIcon)
-                    Text(frame.activeMetric.description.capitalized)
+                    Text(frame.activeMetric.description.uppercased())
                 }
-                .font(.system(size: 11, weight: .bold))
+                .font(.system(size: 10, weight: .heavy, design: .monospaced))
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
                 .background(themeColor.opacity(0.18))
@@ -142,7 +136,7 @@ public struct LeftCockpitView: View {
             
             // Big Actual Reading
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(String(format: "%.1f", frame.actualValue))
+                Text(DisplayFormatter.decimal(frame.actualValue, places: 1))
                     .font(.system(size: isCompactHeight ? 44 : 58, weight: .black, design: .rounded).monospacedDigit())
                     .foregroundStyle(themeColor)
                 Text(unitString)
@@ -158,7 +152,7 @@ public struct LeftCockpitView: View {
                     Text("Target")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.tertiary)
-                    Text(String(format: "%.1f", frame.targetValue))
+                    Text(DisplayFormatter.decimal(frame.targetValue, places: 1))
                         .font(.system(.body, design: .rounded, weight: .bold).monospacedDigit())
                         .foregroundStyle(.primary)
                 }
@@ -174,31 +168,32 @@ public struct LeftCockpitView: View {
             if let limit = frame.activeLimit {
                 let limitColor = limit.metric.themeColor
                 let limitIcon = limit.metric == .pressure ? "gauge.with.dots.needle.bottom.50percent" : "water.waves"
+                let limitUnit = limit.metric == .pressure ? "bar" : "ml/s"
                 
                 VStack(alignment: .leading, spacing: isCompactHeight ? 3 : 5) {
                     HStack {
                         Image(systemName: isAlarmActive ? "exclamationmark.triangle.fill" : limitIcon)
                             .font(.system(size: 10))
-                            .foregroundStyle(isAlarmActive ? Color.red : limitColor)
+                            .foregroundStyle(isAlarmActive ? Theme.Telemetry.alert : limitColor)
                         
                         Text(isAlarmActive ? "LIMIT BREACHED!" : "LIMIT")
-                            .font(.system(size: 10, weight: .black))
-                            .foregroundStyle(isAlarmActive ? Color.red : .secondary)
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .foregroundStyle(isAlarmActive ? Theme.Telemetry.alert : .secondary)
                         
                         Spacer()
                         
-                        Text("\(limit.metric.description.capitalized) <= \(String(format: "%.1f", limit.limitValue))")
+                        Text("\(limit.metric.description.capitalized) \(DisplayFormatter.comparisonSymbol("<=")) \(DisplayFormatter.inline(limit.limitValue, places: 1, unit: limitUnit))")
                             .font(.system(size: 10, weight: .bold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(isAlarmActive ? Color.red : limitColor)
+                            .foregroundStyle(isAlarmActive ? Theme.Telemetry.alert : limitColor)
                     }
                     
                     GeometryReader { geo in
                         let ratio = CGFloat(min(1.0, limit.actualValue / limit.limitValue))
                         ZStack(alignment: .leading) {
                             RoundedRectangle(cornerRadius: 2)
-                                .fill(Color.white.opacity(0.08))
+                                .fill(Theme.Surface.track)
                             RoundedRectangle(cornerRadius: 2)
-                                .fill(isAlarmActive ? Color.red : (ratio > 0.8 ? Color.orange : limitColor.opacity(0.85)))
+                                .fill(isAlarmActive ? Theme.Telemetry.alert : (ratio > 0.8 ? Theme.Telemetry.warning : limitColor.opacity(0.85)))
                                 .frame(width: geo.size.width * ratio)
                         }
                     }
@@ -213,7 +208,7 @@ public struct LeftCockpitView: View {
             }
         }
         .padding(isCompactHeight ? 10 : 14)
-        .background(Color.white.opacity(0.04))
+        .background(Theme.Surface.well)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.podRadius)
@@ -245,14 +240,14 @@ struct DeltaBadge: View {
             if isOver {
                 Image(systemName: "arrow.down")
                     .font(.system(size: 9, weight: .black))
-                Text(String(format: "+%.1f", delta))
+                Text("+\(DisplayFormatter.decimal(delta, places: 1))")
                     .font(.system(.subheadline, design: .rounded, weight: .bold).monospacedDigit())
                 Text("EASE OFF")
                     .font(.system(size: 9, weight: .heavy))
             } else if isUnder {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 9, weight: .black))
-                Text(String(format: "%.1f", delta))
+                Text(DisplayFormatter.decimal(delta, places: 1))
                     .font(.system(.subheadline, design: .rounded, weight: .bold).monospacedDigit())
                 Text("PULL HARDER")
                     .font(.system(size: 9, weight: .heavy))
@@ -268,7 +263,7 @@ struct DeltaBadge: View {
         .foregroundStyle(isOver || isUnder ? channelColor : .white)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(isOver || isUnder ? channelColor.opacity(0.14) : Color.white.opacity(0.06))
+        .background(isOver || isUnder ? channelColor.opacity(0.14) : Theme.Surface.control)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)

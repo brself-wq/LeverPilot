@@ -23,10 +23,8 @@ public struct ShotRecordView: View {
         record.samples.map(\.pressure).max() ?? 0.0
     }
     
-    private var averageFlow: Double {
-        let flows = record.samples.map(\.flow).filter { $0 > 0.1 }
-        guard !flows.isEmpty else { return 0.0 }
-        return flows.reduce(0, +) / Double(flows.count)
+    private var peakFlow: Double {
+        record.samples.map(\.flow).max() ?? 0.0
     }
 
     public var body: some View {
@@ -51,6 +49,7 @@ public struct ShotRecordView: View {
                 VStack(spacing: 0) {
                     // Header Bar: Profile Name & Core Extraction Metrics
                     headerBar(isCompact: isCompact)
+                        .avoidingWindowControls()
                         .padding(.horizontal, hPad)
                         .padding(.vertical, headerVPad)
                         .background(Color.appOverlay)
@@ -92,20 +91,29 @@ public struct ShotRecordView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 
-                Text(String(format: "⏱ %02d:%02ds", Int(record.duration) / 60, Int(record.duration) % 60))
-                    .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                HStack(spacing: 4) {
+                    Image(systemName: "timer")
+                    Text(DisplayFormatter.shotClock(record.duration))
+                }
+                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
                 
-                Text(String(format: "⚖️ %.1fg", record.finalWeight))
-                    .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(Color.telemetryWeight)
-                    .fixedSize()
+                HStack(spacing: 4) {
+                    Image(systemName: "scalemass.fill")
+                    Text(DisplayFormatter.grams(record.finalWeight, places: 1))
+                }
+                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(Color.telemetryWeight)
+                .fixedSize()
                 
-                Text(String(format: "🌡 %.0f°C", record.brewTemperature))
-                    .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                HStack(spacing: 4) {
+                    Image(systemName: "thermometer.medium")
+                    Text(DisplayFormatter.temperature(record.brewTemperature))
+                }
+                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
             }
             
             Spacer(minLength: 4)
@@ -118,7 +126,7 @@ public struct ShotRecordView: View {
         VStack(spacing: isCompactHeight ? 8 : 12) {
             HStack(spacing: 16) {
                 legendItem(color: Color.telemetryPressure, label: "Pressure (bar)")
-                legendItem(color: Color.telemetryFlow, label: "Flow (mL/s)")
+                legendItem(color: Color.telemetryFlow, label: "Flow (ml/s)")
                 legendItem(color: Color.telemetryWeight, label: "Weight (g)")
                 Spacer()
             }
@@ -168,7 +176,7 @@ public struct ShotRecordView: View {
             .chartYAxis {
                 AxisMarks(values: [0, 2, 4, 6, 8, 10, 12, 14]) {
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Color.white.opacity(0.10))
+                        .foregroundStyle(Theme.Border.subtle)
                     AxisValueLabel()
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -177,7 +185,7 @@ public struct ShotRecordView: View {
             .chartXAxis {
                 AxisMarks {
                     AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 4]))
-                        .foregroundStyle(Color.white.opacity(0.08))
+                        .foregroundStyle(Theme.Border.hair)
                     AxisValueLabel()
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -187,17 +195,17 @@ public struct ShotRecordView: View {
             .padding(.horizontal, 14)
             
             HStack {
-                summaryMetric(label: "Time", val: String(format: "%02d:%02d", Int(record.duration) / 60, Int(record.duration) % 60))
+                summaryMetric(label: "TIME", val: DisplayFormatter.shotClock(record.duration))
                 Spacer()
-                summaryMetric(label: "Peak Press.", val: String(format: "%.1f bar", peakPressure))
+                summaryMetric(label: "PEAK PRESSURE", val: DisplayFormatter.bar(peakPressure, places: 1))
                 Spacer()
-                summaryMetric(label: "Avg Flow", val: String(format: "%.1f ml/s", averageFlow))
+                summaryMetric(label: "PEAK FLOW", val: DisplayFormatter.flow(peakFlow, places: 1))
                 Spacer()
-                summaryMetric(label: "Yield", val: String(format: "%.1f g", record.finalWeight), highlight: true)
+                summaryMetric(label: "FINAL WEIGHT", val: DisplayFormatter.grams(record.finalWeight, places: 1), highlight: true)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, isCompactHeight ? 8 : 12)
-            .background(Color.white.opacity(0.03))
+            .background(Theme.Surface.wellSubtle)
         }
         .frame(maxHeight: isFlexible ? .infinity : nil)
         .background(Color.appCard)
@@ -226,7 +234,7 @@ public struct ShotRecordView: View {
                 .padding(.horizontal, 28)
                 .padding(.vertical, isCompactHeight ? 8 : 10)
                 .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
         }
@@ -246,7 +254,7 @@ public struct ShotRecordView: View {
             Text(val)
                 .font(.system(size: 15, weight: .black, design: .rounded).monospacedDigit())
                 .foregroundStyle(highlight ? Color.telemetryWeight : .white)
-            Text(label.uppercased())
+            Text(label)
                 .font(.system(size: 8, weight: .heavy, design: .monospaced))
                 .foregroundStyle(.tertiary)
         }

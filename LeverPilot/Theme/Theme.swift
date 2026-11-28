@@ -16,7 +16,9 @@ public enum Theme {
         public static let well = Color.white.opacity(0.04)
         public static let wellSubtle = Color.white.opacity(0.03)
         public static let control = Color.white.opacity(0.06)
+        public static let track = Color.white.opacity(0.08)
         public static let selected = Color.white.opacity(0.10)
+        public static let pillHighlight = Color.white.opacity(0.12)
     }
     
     // MARK: - Borders & Dividers
@@ -35,15 +37,16 @@ public enum Theme {
     
     // MARK: - Telemetry Palette
     public enum Telemetry {
-        public static let pressure = Color(red: 0.13, green: 0.77, blue: 0.51) // Emerald Green (#22C55E)
-        public static let flow     = Color(red: 0.06, green: 0.65, blue: 0.91) // Hydro Cyan (#0EA5E9)
-        public static let power    = Color(red: 0.98, green: 0.45, blue: 0.09) // Tungsten Amber (#F97316)
-        public static let weight   = Color(red: 0.96, green: 0.62, blue: 0.04) // Crema Gold (#F59E0B)
-        public static let pullHarder = Color(red: 0.98, green: 0.68, blue: 0.15)
-        public static let easeOff    = Color(red: 0.95, green: 0.40, blue: 0.25)
-        public static let warning    = Color(red: 0.98, green: 0.72, blue: 0.20)
-        public static let alert      = Color(red: 1.0, green: 0.42, blue: 0.42)
-        public static let inactive   = Color(red: 0.65, green: 0.72, blue: 0.85)
+        public static let pressure      = Color(red: 0.13, green: 0.77, blue: 0.51) // Emerald Green (#22C55E)
+        public static let flow          = Color(red: 0.06, green: 0.65, blue: 0.91) // Hydro Cyan (#0EA5E9)
+        public static let power         = Color(red: 0.98, green: 0.45, blue: 0.09) // Tungsten Amber (#F97316)
+        public static let weight        = Color(red: 0.96, green: 0.62, blue: 0.04) // Crema Gold (#F59E0B)
+        public static let pullHarder    = Color(red: 0.98, green: 0.68, blue: 0.15)
+        public static let easeOff       = Color(red: 0.95, green: 0.40, blue: 0.25)
+        public static let warning       = Color(red: 0.98, green: 0.72, blue: 0.20)
+        public static let alert         = Color(red: 1.0, green: 0.42, blue: 0.42)
+        public static let inactive      = Color(red: 0.65, green: 0.72, blue: 0.85)
+        public static let blondingAmber = Color(red: 0.90, green: 0.66, blue: 0.34)
     }
     
     // MARK: - Geometry
@@ -255,6 +258,7 @@ extension Color {
     public static let telemetryPower = Theme.Telemetry.power
     public static let telemetryWarning = Theme.Telemetry.warning
     public static let telemetryAlert = Theme.Telemetry.alert
+    public static let blondingAmber = Theme.Telemetry.blondingAmber
 }
 
 // MARK: - Domain SensorKey Binding

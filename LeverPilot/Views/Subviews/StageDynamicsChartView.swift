@@ -152,7 +152,7 @@ struct StageDynamicsChartView: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.04))
+        .background(Theme.Surface.well)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.podRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.podRadius)

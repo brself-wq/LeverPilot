@@ -26,9 +26,9 @@ public struct QuickHardwareDockView: View {
             Button(action: { showingSettingsSheet = true }) {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(isAnyConnected ? .green : .secondary)
+                    .foregroundStyle(isAnyConnected ? Theme.Telemetry.pressure : .secondary)
                     .padding(6)
-                    .background(Color.white.opacity(0.04))
+                    .background(Theme.Surface.well)
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
@@ -61,12 +61,12 @@ public struct QuickHardwareDockView: View {
                 .foregroundStyle(Color.telemetryWeight)
             
             if isConnected, let w = weight {
-                Text(String(format: "%.1fg", w))
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text(DisplayFormatter.grams(w, places: 1))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.white)
             } else {
                 Text("--")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
         }
@@ -74,8 +74,8 @@ public struct QuickHardwareDockView: View {
         .fixedSize()
         .padding(.horizontal, isCompact ? 6 : 8)
         .padding(.vertical, 4)
-        .background(Color.white.opacity(0.04))
-        .cornerRadius(Theme.Layout.controlRadius)
+        .background(Theme.Surface.well)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
     }
     
     // MARK: - Pressure Status Pill
@@ -91,12 +91,12 @@ public struct QuickHardwareDockView: View {
                 .foregroundStyle(Color.telemetryPressure)
             
             if isConnected, let p = pressure {
-                Text(String(format: "%.1f bar", p))
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text(DisplayFormatter.bar(p, places: 1))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.white)
             } else {
                 Text("--")
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
         }
@@ -104,8 +104,8 @@ public struct QuickHardwareDockView: View {
         .fixedSize()
         .padding(.horizontal, isCompact ? 6 : 8)
         .padding(.vertical, 4)
-        .background(Color.white.opacity(0.04))
-        .cornerRadius(Theme.Layout.controlRadius)
+        .background(Theme.Surface.well)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
     }
     
     // MARK: - Meticulous Emulation Server Pill
@@ -113,7 +113,7 @@ public struct QuickHardwareDockView: View {
     private var meticulousServerPill: some View {
         let isActive = transponder.state == .active
         let pipColor = isActive
-            ? Color(red: 0.18, green: 0.80, blue: 0.44)
+            ? Theme.Telemetry.pressure
             : Color.white.opacity(0.55)
 
         return ZStack {
@@ -129,8 +129,8 @@ public struct QuickHardwareDockView: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Color.white.opacity(0.04))
-        .cornerRadius(Theme.Layout.controlRadius)
+        .background(Theme.Surface.well)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
         .animation(.easeInOut(duration: 0.25), value: transponder.state)
         .accessibilityLabel("Meticulous Transponder: \(isActive ? "Active" : "Standby")")
     }

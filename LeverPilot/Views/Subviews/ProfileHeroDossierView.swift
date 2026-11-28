@@ -63,10 +63,10 @@ public struct ProfileHeroDossierView: View {
             .padding(cardPadding)
             .frame(maxWidth: Theme.Brew.cardMaxWidth, maxHeight: .infinity)
             .background(Color.appCard)
-            .cornerRadius(Theme.Layout.heroRadius)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.heroRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Layout.heroRadius)
-                    .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                    .stroke(Theme.Border.subtle, lineWidth: 1)
             )
             // macOS: Trackpad Active-Touch Horizontal Flick Monitor (No Momentum)
             #if os(macOS)
@@ -285,21 +285,21 @@ public struct ProfileHeroDossierView: View {
             specCard(
                 icon: "cup.and.saucer.fill",
                 title: "Dose",
-                val: String(format: "%.1fg", dose),
+                val: DisplayFormatter.grams(dose, places: 1),
                 isCompact: isCompact,
                 equalWidth: equalWidth
             )
             specCard(
                 icon: "scalemass.fill",
-                title: isCompact ? "Yield" : "Final Weight",
-                val: String(format: "%.1fg", profile.finalWeight),
+                title: "Final Weight",
+                val: DisplayFormatter.grams(profile.finalWeight, places: 1),
                 isCompact: isCompact,
                 equalWidth: equalWidth
             )
             specCard(
                 icon: "thermometer.medium",
                 title: isCompact ? "Temp" : "Temperature",
-                val: String(format: "%.0f°C", profile.temperature),
+                val: DisplayFormatter.temperature(profile.temperature),
                 isCompact: isCompact,
                 equalWidth: equalWidth
             )
@@ -445,7 +445,7 @@ public struct ProfileHeroDossierView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 Text(val)
-                    .font(.system(size: isCompact ? 12 : 13, weight: .bold, design: .monospaced))
+                    .font(.system(size: isCompact ? 12 : 13, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -454,8 +454,8 @@ public struct ProfileHeroDossierView: View {
         .padding(.horizontal, isCompact ? 8 : 12)
         .padding(.vertical, isCompact ? 6 : 8)
         .frame(maxWidth: equalWidth ? .infinity : nil, alignment: .leading)
-        .background(Color.white.opacity(0.06))
-        .cornerRadius(Theme.Layout.cardRadius)
+        .background(Theme.Surface.control)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
     }
 }
 

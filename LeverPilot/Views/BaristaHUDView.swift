@@ -219,7 +219,7 @@ public struct BaristaHUDView: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 0)
-                .stroke(isAlarmActive && alarmFlashPhase ? Color.red.opacity(0.85) : Color.clear, lineWidth: 6)
+                .stroke(isAlarmActive && alarmFlashPhase ? Theme.Telemetry.alert.opacity(0.85) : Color.clear, lineWidth: 6)
                 .ignoresSafeArea()
         )
         .task(id: isAlarmActive) {
@@ -242,8 +242,8 @@ public struct BaristaHUDView: View {
     private var topRailView: some View {
         HStack(spacing: 10) {
             if stagePills.isEmpty {
-                Text("STANDBY - NO ACTIVE PROFILE")
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                Text("Standby — no active profile")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.tertiary)
                     .padding(.vertical, 6)
             } else {
@@ -335,12 +335,12 @@ struct StagePill: View {
         HStack(spacing: 6) {
             ZStack {
                 Circle()
-                    .fill(state == .active ? Color.white.opacity(0.15) : Color.white.opacity(0.05))
+                    .fill(state == .active ? Theme.Surface.pillHighlight : Theme.Surface.control)
                     .frame(width: 20, height: 20)
                 if state == .completed {
                     Image(systemName: "checkmark")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Theme.Telemetry.pressure)
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: 9))
@@ -351,7 +351,7 @@ struct StagePill: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 4) {
                     Text("STAGE \(stageNumber)")
-                        .font(.system(size: 7, weight: .heavy))
+                        .font(.system(size: 7, weight: .heavy, design: .monospaced))
                         .foregroundStyle(state == .active ? .secondary : .tertiary)
                     
                     Circle()
@@ -366,7 +366,7 @@ struct StagePill: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(state == .active ? Color.white.opacity(0.08) : Color.white.opacity(0.02))
+        .background(state == .active ? Theme.Surface.track : Theme.Surface.wellSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)

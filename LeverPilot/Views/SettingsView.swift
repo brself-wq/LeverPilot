@@ -5,6 +5,18 @@
 
 import SwiftUI
 
+public struct AppMetadata: Sendable {
+    public static var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+    }
+    public static var build: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
+    }
+    public static var formattedString: String {
+        "LeverPilot v\(version) (\(build))"
+    }
+}
+
 public struct SettingsView: View {
     @Bindable var settings: SettingsStore
     @ObservedObject private var transponder = MeticulousTransponder.shared
@@ -52,15 +64,19 @@ public struct SettingsView: View {
                     Divider().background(Theme.Border.subtle)
                     
                     ScrollView {
-                        Group {
-                            if isWide {
-                                twoColumnLayout(isCompactSpacing: isCompactSpacing)
-                            } else {
-                                singleColumnLayout(isCompactSpacing: isCompactSpacing)
+                        VStack(spacing: isCompactSpacing ? 16 : 24) {
+                            Group {
+                                if isWide {
+                                    twoColumnLayout(isCompactSpacing: isCompactSpacing)
+                                } else {
+                                    singleColumnLayout(isCompactSpacing: isCompactSpacing)
+                                }
                             }
+                            
+                            versionFooter
                         }
                         .padding(outerPad)
-                        .padding(.bottom, viewport.isCompactHeight ? 20 : 40)
+                        .padding(.bottom, viewport.isCompactHeight ? 12 : 24)
                     }
                 }
             }
@@ -143,14 +159,14 @@ public struct SettingsView: View {
         let cardPad = isCompactSpacing ? Theme.Settings.cardPaddingCompact : Theme.Settings.cardPaddingRegular
         
         return VStack(alignment: .leading, spacing: isCompactSpacing ? 10 : 12) {
-            sectionHeader(title: "DOSE", subtitle: "Default dry coffee weight across recipes")
+            sectionHeader(title: "DOSE", subtitle: "Default dry coffee weight across profiles")
             
             stepperRow(
                 icon: "cup.and.saucer.fill",
                 title: "Default Dose",
                 subtitle: "Ground coffee weight in portafilter",
-                valueString: String(format: "%.1f", settings.defaultDose),
-                unit: "g",
+                valueString: DisplayFormatter.decimal(settings.defaultDose, places: 1),
+                unit: DisplayFormatter.normalizedUnit("g"),
                 isCompactSpacing: isCompactSpacing,
                 onDecrement: { settings.defaultDose = max(7.0, (settings.defaultDose - 0.5 * 10).rounded() / 10) },
                 onIncrement: { settings.defaultDose = min(30.0, (settings.defaultDose + 0.5 * 10).rounded() / 10) }
@@ -174,7 +190,7 @@ public struct SettingsView: View {
             HStack {
                 sectionHeader(
                     title: "CLOUD SYNC",
-                    subtitle: "Ubiquitous archive storage across devices"
+                    subtitle: "iCloud archive storage across devices"
                 )
                 Spacer(minLength: 6)
                 
@@ -209,7 +225,9 @@ public struct SettingsView: View {
     
     private var cloudStatusColor: Color {
         guard settings.isICloudSyncEnabled else { return .secondary }
-        return FileManager.default.ubiquityIdentityToken != nil ? .green : .orange
+        return FileManager.default.ubiquityIdentityToken != nil
+            ? Theme.Telemetry.pressure
+            : Theme.Telemetry.warning
     }
     
     // MARK: - Section: Display (#3)
@@ -266,7 +284,7 @@ public struct SettingsView: View {
                 stepperRow(
                     icon: "network",
                     title: "Loopback Port",
-                    subtitle: "TCP port serving REST endpoints and Socket.IO presence",
+                    subtitle: "Local TCP port for companion apps",
                     valueString: "\(settings.meticulousPort)",
                     unit: nil,
                     isCompactSpacing: isCompactSpacing,
@@ -328,8 +346,8 @@ public struct SettingsView: View {
                     icon: "gauge.with.dots.needle.bottom.50percent",
                     title: "Auto-Start Pressure",
                     subtitle: "Pressure threshold required to start the timer",
-                    valueString: String(format: "%.1f", settings.autoStartPressure),
-                    unit: "bar",
+                    valueString: DisplayFormatter.decimal(settings.autoStartPressure, places: 1),
+                    unit: DisplayFormatter.normalizedUnit("bar"),
                     isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.autoStartPressure = max(0.2, (settings.autoStartPressure - 0.1 * 10).rounded() / 10) },
                     onIncrement: { settings.autoStartPressure = min(3.0, (settings.autoStartPressure + 0.1 * 10).rounded() / 10) }
@@ -337,10 +355,10 @@ public struct SettingsView: View {
                 
                 stepperRow(
                     icon: "water.waves",
-                    title: "Auto-Stop Flow Rate",
-                    subtitle: "Flow rate threshold used to trigger stop sequence",
-                    valueString: String(format: "%.2f", settings.deadFlowThreshold),
-                    unit: "mL/s",
+                    title: "Auto-Stop Flow",
+                    subtitle: "Flow threshold used to trigger stop sequence",
+                    valueString: DisplayFormatter.decimal(settings.deadFlowThreshold, places: 2),
+                    unit: DisplayFormatter.normalizedUnit("ml/s"),
                     isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.deadFlowThreshold = max(0.05, (settings.deadFlowThreshold - 0.05 * 100).rounded() / 100) },
                     onIncrement: { settings.deadFlowThreshold = min(1.0, (settings.deadFlowThreshold + 0.05 * 100).rounded() / 100) }
@@ -350,8 +368,8 @@ public struct SettingsView: View {
                     icon: "clock.arrow.circlepath",
                     title: "Auto-Stop Sustain",
                     subtitle: "Duration low flow must persist before stopping",
-                    valueString: String(format: "%.1f", settings.deadFlowSustainDuration),
-                    unit: "s",
+                    valueString: DisplayFormatter.decimal(settings.deadFlowSustainDuration, places: 1),
+                    unit: DisplayFormatter.normalizedUnit("s"),
                     isCompactSpacing: isCompactSpacing,
                     onDecrement: { settings.deadFlowSustainDuration = max(1.0, settings.deadFlowSustainDuration - 0.5) },
                     onIncrement: { settings.deadFlowSustainDuration = min(10.0, settings.deadFlowSustainDuration + 0.5) }
@@ -365,6 +383,16 @@ public struct SettingsView: View {
             RoundedRectangle(cornerRadius: Theme.Layout.podRadius)
                 .strokeBorder(Theme.Border.glassGradient, lineWidth: 1)
         )
+    }
+    
+    // MARK: - Footer
+    
+    private var versionFooter: some View {
+        Text(AppMetadata.formattedString)
+            .font(.system(size: 10, weight: .medium, design: .monospaced))
+            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.top, 4)
     }
     
     // MARK: - Reusable Row Builders
@@ -393,7 +421,7 @@ public struct SettingsView: View {
         .fixedSize()
         .padding(.horizontal, 7)
         .padding(.vertical, 3)
-        .background(Color.white.opacity(0.04))
+        .background(Theme.Surface.well)
         .clipShape(Capsule())
     }
     
@@ -464,7 +492,7 @@ public struct SettingsView: View {
             .fixedSize()
         }
         .padding(10)
-        .background(Color.white.opacity(0.03))
+        .background(Theme.Surface.wellSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
     }
     
@@ -497,7 +525,7 @@ public struct SettingsView: View {
                 .fixedSize()
         }
         .padding(10)
-        .background(Color.white.opacity(0.03))
+        .background(Theme.Surface.wellSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
     }
 }

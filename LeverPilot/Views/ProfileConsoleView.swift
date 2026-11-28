@@ -359,23 +359,23 @@ public struct ProfileConsoleView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.white.opacity(0.06))
-                .cornerRadius(Theme.Layout.cardRadius)
+                .background(Theme.Surface.control)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                        .stroke(Theme.Border.subtle, lineWidth: 1)
                 )
             }
             
             if !viewport.isCompactWidth {
-                Text(String(format: "%02d / %02d", filteredProfiles.isEmpty ? 0 : activeIndex + 1, filteredProfiles.count))
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text(DisplayFormatter.counter(current: filteredProfiles.isEmpty ? 0 : activeIndex + 1, total: filteredProfiles.count))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize()
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.04))
-                    .cornerRadius(Theme.Layout.cardRadius)
+                    .background(Theme.Surface.well)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             }
         }
     }
@@ -438,7 +438,7 @@ public struct ProfileConsoleView: View {
             .padding(.horizontal, isCompact && primedScenario == nil ? 7 : 8)
             .padding(.vertical, 5)
             .background((primedScenario != nil ? Color.cyan : Color.orange).opacity(0.15))
-            .cornerRadius(Theme.Layout.controlRadius)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
         }
     }
     #endif
@@ -510,7 +510,7 @@ public struct ProfileConsoleView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.appCard)
-        .cornerRadius(Theme.Layout.heroRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.heroRadius))
     }
     
     private var emptyCatalogView: some View {

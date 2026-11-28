@@ -49,7 +49,7 @@ public struct ShotProfileAuditSheet: View {
                 // Scrollable Content Canvas (Vertical Fluidity)
                 ScrollView(.vertical, showsIndicators: true) {
                     VStack(alignment: .leading, spacing: sectionSpacing) {
-                        // 1. Programmed Recipe Inputs (Ground Truth Setpoints)
+                        // 1. Programmed Profile Inputs (Ground Truth Setpoints)
                         programmedInputsStrip
                         
                         // 2. Tabular Stage Ledger (Horizontal & Vertical Resilience)
@@ -93,7 +93,7 @@ public struct ShotProfileAuditSheet: View {
                         .fixedSize()
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.white.opacity(0.06))
+                        .background(Theme.Surface.control)
                         .clipShape(Capsule())
                 }
                 
@@ -115,7 +115,7 @@ public struct ShotProfileAuditSheet: View {
         }
     }
     
-    // MARK: - 1. Programmed Recipe Inputs
+    // MARK: - 1. Programmed Profile Inputs
     
     private var programmedInputsStrip: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -124,27 +124,27 @@ public struct ShotProfileAuditSheet: View {
                 .foregroundStyle(.tertiary)
             
             HStack(spacing: 12) {
-                // Target Final Weight
+                // Final Weight
                 inputChip(
-                    label: "TARGET YIELD",
-                    value: String(format: "%.1fg", shot.targetWeight),
+                    label: "FINAL WEIGHT",
+                    value: DisplayFormatter.grams(shot.targetWeight, places: 1),
                     icon: "scalemass.fill",
                     color: Theme.Telemetry.weight
                 )
                 
-                // Programmed Temperature
+                // Temperature
                 inputChip(
-                    label: "WATER TEMP",
-                    value: String(format: "%.0f°C", shot.brewTemperature),
+                    label: "TEMPERATURE",
+                    value: DisplayFormatter.temperature(shot.brewTemperature),
                     icon: "thermometer.medium",
                     color: .secondary
                 )
                 
-                // Basket Dose (if stamped)
+                // Dose (if stamped)
                 if let dose = shot.doseWeight {
                     inputChip(
-                        label: "BASKET DOSE",
-                        value: String(format: "%.1fg", dose),
+                        label: "DOSE",
+                        value: DisplayFormatter.grams(dose, places: 1),
                         icon: "cup.and.saucer.fill",
                         color: .secondary
                     )
@@ -158,14 +158,14 @@ public struct ShotProfileAuditSheet: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(vars, id: \.key) { v in
-                            let unit = unitLabels[v.type.rawValue] ?? ""
-                            Text("$\(v.key): \(formatValue(v.value))\(unit)")
-                                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            let formatted = DisplayFormatter.inlineCompact(v.value, unit: unitLabels[v.type.rawValue])
+                            Text("$\(v.key): \(formatted)")
+                                .font(.system(size: 9, weight: .bold, design: .monospaced).monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 3)
-                                .background(Color.white.opacity(0.04))
-                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                                .background(Theme.Surface.well)
+                                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.pillRadius))
                         }
                     }
                 }
@@ -175,7 +175,7 @@ public struct ShotProfileAuditSheet: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card)
-        .cornerRadius(Theme.Layout.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                 .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -194,7 +194,7 @@ public struct ShotProfileAuditSheet: View {
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
                 Text(value)
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+                    .font(.system(size: 12, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.white)
                     .lineLimit(1)
             }
@@ -229,7 +229,7 @@ public struct ShotProfileAuditSheet: View {
                     .frame(minWidth: min(availableWidth, 480), maxWidth: .infinity, alignment: .leading)
                 }
                 .background(Theme.Surface.card)
-                .cornerRadius(Theme.Layout.cardRadius)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
                 .overlay(
                     RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                         .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -269,12 +269,12 @@ public struct ShotProfileAuditSheet: View {
         return HStack(alignment: .center, spacing: 8) {
             // #
             Text(String(format: "%02d", index))
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .font(.system(size: 10, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundStyle(.tertiary)
                 .frame(width: 22, alignment: .leading)
             
             // Stage Name
-            Text(stage.name.uppercased())
+            Text(stage.name)
                 .font(.system(size: 11, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white)
                 .lineLimit(2)
@@ -292,7 +292,7 @@ public struct ShotProfileAuditSheet: View {
             
             // Target
             Text(formattedTarget(stage))
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                 .foregroundStyle(swatchColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -302,19 +302,19 @@ public struct ShotProfileAuditSheet: View {
             VStack(alignment: .leading, spacing: 3) {
                 if let triggers = stage.exitTriggers, !triggers.isEmpty {
                     Text(triggers.map { formattedExitTrigger($0) }.joined(separator: " • "))
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: 10, design: .monospaced).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text("Manual Cutoff")
+                    Text("No exit trigger")
                         .font(.system(size: 9, design: .monospaced))
                         .foregroundStyle(.tertiary)
                 }
                 
                 if let limits = stage.limits, !limits.isEmpty {
                     Text(limits.map { formattedLimit($0) }.joined(separator: ", "))
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .foregroundStyle(Color.orange.opacity(0.85))
+                        .font(.system(size: 8, weight: .bold, design: .monospaced).monospacedDigit())
+                        .foregroundStyle(Theme.Telemetry.warning.opacity(0.9))
                 }
             }
             .frame(minWidth: 150, maxWidth: .infinity, alignment: .leading)
@@ -347,7 +347,7 @@ public struct ShotProfileAuditSheet: View {
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.Surface.card)
-            .cornerRadius(Theme.Layout.cardRadius)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                     .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -364,51 +364,59 @@ public struct ShotProfileAuditSheet: View {
         return formatter.string(from: date)
     }
     
-    private func formatValue(_ value: Double) -> String {
-        value.truncatingRemainder(dividingBy: 1) == 0
-            ? String(format: "%.0f", value)
-            : String(format: "%.1f", value)
-    }
-    
     private func formattedTarget(_ stage: Stage) -> String {
         let points = stage.dynamics.points
         guard !points.isEmpty else { return "—" }
-        let unit = unitLabels[stage.type.rawValue] ?? ""
+        let unit = DisplayFormatter.normalizedUnit(unitLabels[stage.type.rawValue])
+        let suffix = unit.isEmpty ? "" : " \(unit)"
         
         let startNum = points.first?.y.numericValue
         let endNum = points.last?.y.numericValue
         
         if let s = startNum, let e = endNum {
             if abs(s - e) < 0.05 {
-                return "\(formatValue(s)) \(unit)"
+                return "\(DisplayFormatter.compactDecimal(s))\(suffix)"
             } else {
-                return "\(formatValue(s)) ➔ \(formatValue(e)) \(unit)"
+                return "\(DisplayFormatter.compactDecimal(s)) ➔ \(DisplayFormatter.compactDecimal(e))\(suffix)"
             }
         }
         
-        let startText = startNum.map { formatValue($0) }
+        let startText = startNum.map { DisplayFormatter.compactDecimal($0) }
             ?? (points.first?.y.variableKey.map { "$\($0)" })
-        let endText = endNum.map { formatValue($0) }
+        let endText = endNum.map { DisplayFormatter.compactDecimal($0) }
             ?? (points.last?.y.variableKey.map { "$\($0)" })
         
         if let s = startText, let e = endText {
-            return s == e ? "\(s) \(unit)" : "\(s) ➔ \(e) \(unit)"
+            return s == e ? "\(s)\(suffix)" : "\(s) ➔ \(e)\(suffix)"
         }
-        return startText.map { "\($0) \(unit)" } ?? "—"
+        return startText.map { "\($0)\(suffix)" } ?? "—"
     }
     
     private func formattedExitTrigger(_ trigger: ExitTrigger) -> String {
-        let valString = trigger.value.numericValue.map { formatValue($0) }
-            ?? (trigger.value.variableKey.map { "$\($0)" } ?? "—")
-        let unit = unitLabels[trigger.type.rawValue] ?? ""
-        let symbol = trigger.resolvedComparison.rawValue
-        return "\(trigger.type.displayName) \(symbol) \(valString)\(unit)"
+        let rawUnit = unitLabels[trigger.type.rawValue]
+        let valueWithUnit: String
+        if let num = trigger.value.numericValue {
+            valueWithUnit = DisplayFormatter.inlineCompact(num, unit: rawUnit)
+        } else if let key = trigger.value.variableKey {
+            valueWithUnit = DisplayFormatter.inlineVariable(key, unit: rawUnit)
+        } else {
+            valueWithUnit = "—"
+        }
+        
+        let symbol = DisplayFormatter.comparisonSymbol(trigger.resolvedComparison.rawValue)
+        return "\(trigger.type.displayName) \(symbol) \(valueWithUnit)"
     }
     
     private func formattedLimit(_ limit: Limit) -> String {
-        let valString = limit.value.numericValue.map { formatValue($0) }
-            ?? (limit.value.variableKey.map { "$\($0)" } ?? "—")
-        let unit = unitLabels[limit.type.rawValue] ?? ""
-        return "Limit ≤ \(valString)\(unit)"
+        let rawUnit = unitLabels[limit.type.rawValue]
+        let valueWithUnit: String
+        if let num = limit.value.numericValue {
+            valueWithUnit = DisplayFormatter.inlineCompact(num, unit: rawUnit)
+        } else if let key = limit.value.variableKey {
+            valueWithUnit = DisplayFormatter.inlineVariable(key, unit: rawUnit)
+        } else {
+            valueWithUnit = "—"
+        }
+        return "Limit ≤ \(valueWithUnit)"
     }
 }

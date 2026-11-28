@@ -124,19 +124,12 @@ public struct HardwareSettingsSheet: View {
             .disabled(!bleManager.isBluetoothReady)
             .fixedSize()
             
-            // High-Contrast Primary Done Button
-            Button(action: { dismiss() }) {
-                Text("Done")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, isCompact ? 14 : 18)
-                    .padding(.vertical, isCompact ? 6 : 7)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
-            }
-            .buttonStyle(.plain)
-            .fixedSize()
-            .padding(.leading, 4)
+            Button("Done") { dismiss() }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(.white.opacity(0.85))
+                .font(.system(size: 11, weight: .bold))
+                .fixedSize()
         }
     }
     
@@ -146,14 +139,14 @@ public struct HardwareSettingsSheet: View {
         HStack(spacing: 12) {
             Image(systemName: bleManager.centralState == .unauthorized ? "lock.shield.fill" : "bolt.slash.fill")
                 .font(.system(size: 14))
-                .foregroundStyle(.orange)
+                .foregroundStyle(Theme.Telemetry.warning)
             
             VStack(alignment: .leading, spacing: 2) {
                 Text(bleManager.centralState == .unauthorized ? "Bluetooth Permission Required" : "Bluetooth is Turned Off")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
                 Text(bleManager.centralState == .unauthorized
-                     ? "LeverPilot needs Bluetooth to connect your scale and pressure gauge."
+                     ? "LeverPilot needs Bluetooth to connect your scale and pressure device."
                      : "Enable Bluetooth in Control Center or Settings to connect peripherals.")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
@@ -167,20 +160,20 @@ public struct HardwareSettingsSheet: View {
                 }
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(.black)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 6)
                 .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
+                .clipShape(Capsule())
                 .buttonStyle(.plain)
                 .fixedSize()
             }
         }
         .padding(.horizontal, hPad)
         .padding(.vertical, 10)
-        .background(Color.orange.opacity(0.12))
+        .background(Theme.Telemetry.warning.opacity(0.12))
         .overlay(
             Rectangle()
-                .fill(Color.orange.opacity(0.3))
+                .fill(Theme.Telemetry.warning.opacity(0.3))
                 .frame(height: 1),
             alignment: .bottom
         )
@@ -257,6 +250,9 @@ public struct HardwareSettingsSheet: View {
         let isConnected = slot?.isConnected == true
         let isPaired = slot?.id != nil
         let themeColor: Color = role == .scale ? Color.telemetryWeight : Color.telemetryPressure
+        let statusColor: Color = isConnected
+            ? Theme.Telemetry.pressure
+            : (isPaired ? Theme.Telemetry.warning : Theme.Telemetry.alert.opacity(0.8))
         let minCardHeight = isCompactHeight
             ? Theme.Sheet.hardwareCardMinHeightCompact
             : Theme.Sheet.hardwareCardMinHeightRegular
@@ -277,17 +273,17 @@ public struct HardwareSettingsSheet: View {
                 
                 HStack(spacing: 4) {
                     Circle()
-                        .fill(isConnected ? Color.green : (isPaired ? Color.orange : Color.red.opacity(0.7)))
+                        .fill(statusColor)
                         .frame(width: 6, height: 6)
                     Text(isConnected ? "CONNECTED" : (isPaired ? "SEARCHING..." : "UNPAIRED"))
                         .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                        .foregroundStyle(isConnected ? .green : (isPaired ? .orange : .secondary))
+                        .foregroundStyle(isConnected ? Theme.Telemetry.pressure : (isPaired ? Theme.Telemetry.warning : .secondary))
                 }
                 .fixedSize()
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(Color.white.opacity(0.04))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.pillRadius))
+                .background(Theme.Surface.well)
+                .clipShape(Capsule())
             }
             
             if isConnected, let slot = slot {
@@ -298,11 +294,11 @@ public struct HardwareSettingsSheet: View {
                         .lineLimit(1)
                     
                     if role == .scale, let weight = slot.lastReading?.weightGrams {
-                        Text(String(format: "%.1f g", weight))
+                        Text(DisplayFormatter.grams(weight, places: 1))
                             .font(.system(size: isCompactHeight ? 22 : 28, weight: .black, design: .rounded).monospacedDigit())
                             .foregroundStyle(themeColor)
                     } else if role == .pressure, let pressure = slot.lastReading?.pressureBar {
-                        Text(String(format: "%.2f bar", pressure))
+                        Text(DisplayFormatter.bar(pressure, places: 2))
                             .font(.system(size: isCompactHeight ? 22 : 28, weight: .black, design: .rounded).monospacedDigit())
                             .foregroundStyle(themeColor)
                     } else {
@@ -316,9 +312,9 @@ public struct HardwareSettingsSheet: View {
                     if let battery = slot.smoothedBattery {
                         HStack(spacing: 4) {
                             Image(systemName: batteryIcon(for: battery))
-                                .foregroundStyle(battery < 20 ? .red : .secondary)
+                                .foregroundStyle(battery < 20 ? Theme.Telemetry.alert : .secondary)
                             Text("\(battery)%")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced).monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -328,7 +324,7 @@ public struct HardwareSettingsSheet: View {
                             Image(systemName: "antenna.radiowaves.left.and.right")
                                 .foregroundStyle(.secondary)
                             Text("\(slot.rssi) dBm")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .font(.system(size: 10, weight: .bold, design: .monospaced).monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -421,7 +417,7 @@ public struct HardwareSettingsSheet: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 Text("\(bleManager.discoveredDevices.count) FOUND")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .font(.system(size: 9, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.tertiary)
             }
             
@@ -448,7 +444,7 @@ public struct HardwareSettingsSheet: View {
                     .padding(.vertical, isCompactHeight ? 18 : 32)
                     Spacer()
                 }
-                .background(Color.white.opacity(0.02))
+                .background(Theme.Surface.wellSubtle)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.wellRadius))
             } else {
                 VStack(spacing: 8) {
@@ -480,11 +476,10 @@ public struct HardwareSettingsSheet: View {
             Spacer()
             
             Text("\(device.rssi) dBm")
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10, design: .monospaced).monospacedDigit())
                 .foregroundStyle(.secondary)
                 .padding(.trailing, 10)
             
-            // High-Contrast Connect Button (Replaces generic blue)
             Button("Connect") {
                 bleManager.select(device: device)
                 UserDefaults.standard.set(device.id.uuidString, forKey: "ble.device.\(device.role.rawValue)")
@@ -494,12 +489,12 @@ public struct HardwareSettingsSheet: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 5)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
+            .clipShape(Capsule())
             .buttonStyle(.plain)
             .fixedSize()
         }
         .padding(10)
-        .background(Color.white.opacity(0.03))
+        .background(Theme.Surface.wellSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
     }
     

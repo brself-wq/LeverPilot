@@ -330,7 +330,7 @@ public nonisolated struct ProfileExecutionEngine: Sendable {
                 case .flow:
                     sensorKey = .flow
                     icon = "water.waves"
-                    unit = "mL/s"
+                    unit = "ml/s"
                     currentVal = frame[.flow] ?? 0.0
                     if isRelative {
                         startVal = 0.0
@@ -375,8 +375,8 @@ public nonisolated struct ProfileExecutionEngine: Sendable {
                     sensorKey: sensorKey,
                     icon: icon,
                     label: trigger.type.displayName,
-                    currentString: String(format: "%.1f%@", currentVal, unit),
-                    targetString: String(format: "%.1f%@", targetVal, unit),
+                    currentString: DisplayFormatter.inline(currentVal, places: 1, unit: unit),
+                    targetString: DisplayFormatter.inline(targetVal, places: 1, unit: unit),
                     progress: progress,
                     isLeading: false
                 ))
@@ -409,8 +409,8 @@ public nonisolated struct ProfileExecutionEngine: Sendable {
                 sensorKey: .weight,
                 icon: "scalemass.fill",
                 label: "Final Weight Cutoff",
-                currentString: String(format: "%.1fg", currentWeight),
-                targetString: String(format: "%.1fg", finalWeightTarget),
+                currentString: DisplayFormatter.grams(currentWeight, places: 1),
+                targetString: DisplayFormatter.grams(finalWeightTarget, places: 1),
                 progress: progress,
                 isLeading: true
             ))

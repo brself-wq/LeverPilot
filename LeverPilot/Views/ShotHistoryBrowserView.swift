@@ -162,7 +162,7 @@ public struct ShotHistoryBrowserView: View {
                         .font(.system(size: 11, weight: .bold))
                         .frame(width: 28, height: 28)
                         .background(Theme.Surface.control)
-                        .cornerRadius(Theme.Layout.controlRadius)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                 }
                 .buttonStyle(.plain)
                 .disabled(!canStepBackward)
@@ -172,15 +172,15 @@ public struct ShotHistoryBrowserView: View {
                         .font(.system(size: 11, weight: .bold))
                         .frame(width: 28, height: 28)
                         .background(Theme.Surface.control)
-                        .cornerRadius(Theme.Layout.controlRadius)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                 }
                 .buttonStyle(.plain)
                 .disabled(!canStepForward)
             }
             
             if let idx = selectedIndex, !filteredShots.isEmpty {
-                Text(String(format: "%02d / %02d", idx + 1, filteredShots.count))
-                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                Text(DisplayFormatter.counter(current: idx + 1, total: filteredShots.count))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize()
             }
@@ -210,7 +210,7 @@ public struct ShotHistoryBrowserView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Theme.Surface.control)
-            .cornerRadius(Theme.Layout.cardRadius)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
             .overlay(
                 RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                     .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -300,12 +300,12 @@ public struct ShotHistoryBrowserView: View {
                 Spacer(minLength: 4)
                 
                 HStack(spacing: 8) {
-                    Text(String(format: "%.1fg", shot.finalWeight))
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    Text(DisplayFormatter.grams(shot.finalWeight, places: 1))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.Telemetry.weight)
                     
-                    Text(String(format: "%02d:%02ds", Int(shot.duration) / 60, Int(shot.duration) % 60))
-                        .font(.system(size: 10, design: .monospaced))
+                    Text(DisplayFormatter.shotClock(shot.duration))
+                        .font(.system(size: 10, design: .monospaced).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 .fixedSize()
@@ -313,7 +313,7 @@ public struct ShotHistoryBrowserView: View {
         }
         .padding(10)
         .background(isSelected ? Theme.Surface.selected : Theme.Surface.wellSubtle)
-        .cornerRadius(Theme.Layout.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                 .stroke(isSelected ? Theme.Border.active : Color.clear, lineWidth: 1)
@@ -378,23 +378,23 @@ public struct ShotHistoryBrowserView: View {
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 
-                // Barista Shorthand: Temp · Dose In ➔ Yield Out · Ratio (Single-line safe)
+                // Barista Shorthand: Temp · Dose In ➔ Final Weight Out · Ratio (Single-line safe)
                 HStack(spacing: 6) {
-                    Text(String(format: "%.0f°C", shot.brewTemperature))
+                    Text(DisplayFormatter.temperature(shot.brewTemperature))
                         .foregroundStyle(.secondary)
                     
                     Text("·").foregroundStyle(.tertiary)
                     
-                    Text(String(format: "%.1fg In ➔ %.1fg Out", dose, shot.finalWeight))
+                    Text("\(DisplayFormatter.grams(dose, places: 1)) In ➔ \(DisplayFormatter.grams(shot.finalWeight, places: 1)) Out")
                         .foregroundStyle(.white.opacity(0.85))
                     
                     Text("·").foregroundStyle(.tertiary)
                     
-                    Text(brewRatio(dose: dose, yield: shot.finalWeight))
+                    Text(DisplayFormatter.brewRatio(dose: dose, output: shot.finalWeight))
                         .fontWeight(.bold)
                         .foregroundStyle(.white.opacity(0.9))
                 }
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(size: 11, design: .monospaced).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             }
@@ -416,7 +416,7 @@ public struct ShotHistoryBrowserView: View {
                     .padding(.vertical, 6)
                     .background(Theme.Surface.control)
                     .foregroundStyle(.white)
-                    .cornerRadius(Theme.Layout.controlRadius)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                     .overlay(
                         RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
                             .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -439,7 +439,7 @@ public struct ShotHistoryBrowserView: View {
                     .padding(.vertical, 6)
                     .background(Theme.Surface.control)
                     .foregroundStyle(.white)
-                    .cornerRadius(Theme.Layout.controlRadius)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.controlRadius))
                     .overlay(
                         RoundedRectangle(cornerRadius: Theme.Layout.controlRadius)
                             .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -551,7 +551,7 @@ public struct ShotHistoryBrowserView: View {
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(names.enumerated()), id: \.offset) { index, name in
-                    Text(name.uppercased())
+                    Text(name)
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(.secondary)
                     
@@ -577,8 +577,8 @@ public struct ShotHistoryBrowserView: View {
             legendMetricCard(
                 category: "PEAK",
                 title: "PRESSURE",
-                value: String(format: "%.1f", peakPressure),
-                unit: "BAR",
+                value: DisplayFormatter.decimal(peakPressure, places: 1),
+                unit: DisplayFormatter.normalizedUnit("bar"),
                 swatchStyle: .solid(Theme.Telemetry.pressure),
                 isCompactHeight: isCompactHeight
             )
@@ -586,8 +586,8 @@ public struct ShotHistoryBrowserView: View {
             legendMetricCard(
                 category: "PEAK",
                 title: "FLOW",
-                value: String(format: "%.1f", peakFlow),
-                unit: "mL/s",
+                value: DisplayFormatter.decimal(peakFlow, places: 1),
+                unit: DisplayFormatter.normalizedUnit("ml/s"),
                 swatchStyle: .solid(Theme.Telemetry.flow),
                 isCompactHeight: isCompactHeight
             )
@@ -595,8 +595,8 @@ public struct ShotHistoryBrowserView: View {
             legendMetricCard(
                 category: "FINAL",
                 title: "WEIGHT",
-                value: String(format: "%.1f", shot.finalWeight),
-                unit: "G",
+                value: DisplayFormatter.decimal(shot.finalWeight, places: 1),
+                unit: DisplayFormatter.normalizedUnit("g"),
                 swatchStyle: .solid(Theme.Telemetry.weight),
                 isCompactHeight: isCompactHeight
             )
@@ -604,8 +604,8 @@ public struct ShotHistoryBrowserView: View {
             legendMetricCard(
                 category: "FINAL",
                 title: "TIME",
-                value: String(format: "%02d:%02d", Int(shot.duration) / 60, Int(shot.duration) % 60),
-                unit: "S",
+                value: DisplayFormatter.shotClock(shot.duration),
+                unit: "",
                 swatchStyle: .none,
                 isCompactHeight: isCompactHeight
             )
@@ -635,22 +635,23 @@ public struct ShotHistoryBrowserView: View {
             
             HStack(alignment: .lastTextBaseline, spacing: 2) {
                 Text(value)
-                    .font(.system(size: isCompactHeight ? 15 : 17, weight: .black, design: .monospaced))
-                    .monospacedDigit()
+                    .font(.system(size: isCompactHeight ? 15 : 17, weight: .black, design: .monospaced).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .foregroundStyle(swatchColor(for: swatchStyle) ?? .white)
                 
-                Text(unit)
-                    .font(.system(size: 8, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                if !unit.isEmpty {
+                    Text(unit)
+                        .font(.system(size: 8, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         .padding(.horizontal, 9)
         .padding(.vertical, isCompactHeight ? 5 : 7)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Surface.card)
-        .cornerRadius(Theme.Layout.cardRadius)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
         .overlay(
             RoundedRectangle(cornerRadius: Theme.Layout.cardRadius)
                 .stroke(Theme.Border.subtle, lineWidth: 1)
@@ -733,12 +734,6 @@ public struct ShotHistoryBrowserView: View {
             return stages.map(\.name)
         }
         return ["Infuse", "Ramp", "Extract", "Decline"]
-    }
-    
-    private func brewRatio(dose: Double, yield: Double) -> String {
-        guard dose > 0 else { return "1:—" }
-        let ratio = yield / dose
-        return String(format: "1:%.1f", ratio)
     }
     
     // MARK: - Deletion & Traversal Actions

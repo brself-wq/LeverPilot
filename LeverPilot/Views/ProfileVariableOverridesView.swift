@@ -117,7 +117,7 @@ public struct ProfileVariableOverridesView: View {
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, viewport.isCompactHeight ? 6 : 8)
-                        .background(Color.white.opacity(0.03))
+                        .background(Theme.Surface.wellSubtle)
                         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
                         
                         // Section 1: Parameters (Dose -> Final Weight -> Temperature)
@@ -174,7 +174,8 @@ public struct ProfileVariableOverridesView: View {
                 .padding(.vertical, isCompact ? 4 : 6)
             }
             .buttonStyle(.bordered)
-            .tint(isAtDefaults ? .secondary.opacity(0.5) : .secondary)
+            .tint(.secondary)
+            .opacity(isAtDefaults ? 0.55 : 1.0)
             .disabled(isAtDefaults)
             .fixedSize()
         }
@@ -207,7 +208,7 @@ public struct ProfileVariableOverridesView: View {
                 ParametersRowStepper(
                     icon: "cup.and.saucer.fill",
                     label: "Dose",
-                    unit: "g",
+                    unit: DisplayFormatter.normalizedUnit("g"),
                     value: $doseWeight,
                     step: 0.5,
                     range: 7.0...30.0,
@@ -219,11 +220,11 @@ public struct ProfileVariableOverridesView: View {
                 ParametersRowStepper(
                     icon: "scalemass.fill",
                     label: "Final Weight",
-                    unit: "g",
+                    unit: DisplayFormatter.normalizedUnit("g"),
                     value: $finalWeight,
                     step: 0.5,
                     range: 10.0...120.0,
-                    subtitle: String(format: "Ratio 1:%.1f (based on %.1fg dose)", finalWeight / max(1.0, doseWeight), doseWeight),
+                    subtitle: "Ratio \(DisplayFormatter.brewRatio(dose: doseWeight, output: finalWeight)) (based on \(DisplayFormatter.grams(doseWeight, places: 1)) dose)",
                     isCompact: isCompactHeight
                 )
                 
@@ -231,7 +232,7 @@ public struct ProfileVariableOverridesView: View {
                 ParametersRowStepper(
                     icon: "thermometer.medium",
                     label: "Temperature",
-                    unit: "°C",
+                    unit: DisplayFormatter.normalizedUnit("°C"),
                     value: $temperature,
                     step: 1.0,
                     range: 75.0...100.0,
@@ -245,14 +246,16 @@ public struct ProfileVariableOverridesView: View {
     // MARK: - Variables Section
     
     private func variablesSection(isCompactHeight: Bool) -> some View {
-        VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
+        let count = baseProfile.variables.count
+        
+        return VStack(alignment: .leading, spacing: isCompactHeight ? 8 : 12) {
             HStack {
                 Text("VARIABLES")
                     .font(.system(size: 10, weight: .heavy, design: .monospaced))
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(baseProfile.variables.count) VARIABLES")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                Text("\(count) \(count == 1 ? "VARIABLE" : "VARIABLES")")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             
@@ -310,11 +313,11 @@ public struct ProfileVariableOverridesView: View {
                         .lineLimit(1)
                 }
                 .frame(minWidth: isCompact ? 124 : 140)
-                .padding(.horizontal, isCompact ? 8 : 0)
+                .padding(.horizontal, isCompact ? 8 : 10)
                 .padding(.vertical, isCompact ? 7 : 8)
                 .foregroundStyle(.black)
                 .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.cardRadius))
+                .clipShape(Capsule())
             }
             .buttonStyle(.plain)
             .fixedSize()
@@ -369,7 +372,7 @@ private struct ParametersRowStepper: View {
     let isCompact: Bool
     
     private var formattedValue: String {
-        step < 1.0 ? String(format: "%.1f", value) : String(format: "%.0f", value)
+        DisplayFormatter.decimal(value, places: step < 1.0 ? 1 : 0)
     }
     
     var body: some View {
@@ -441,7 +444,7 @@ private struct ParametersRowStepper: View {
                 .controlSize(.small)
         }
         .padding(isCompact ? 9 : 12)
-        .background(Color.white.opacity(0.03))
+        .background(Theme.Surface.wellSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.wellRadius))
     }
     
@@ -474,7 +477,7 @@ private struct VariableRowControl: View {
     private var config: (step: Double, range: ClosedRange<Double>, unit: String) {
         switch variable.type {
         case .pressure:       return (0.1, 0.0...12.0, "bar")
-        case .flow:           return (0.1, 0.0...10.0, "mL/s")
+        case .flow:           return (0.1, 0.0...10.0, "ml/s")
         case .time:           return (0.5, 0.0...120.0, "s")
         case .weight:         return (0.5, 0.0...150.0, "g")
         case .power:          return (1.0, 0.0...100.0, "%")
@@ -483,7 +486,7 @@ private struct VariableRowControl: View {
     }
     
     private var formattedValue: String {
-        config.step < 1.0 ? String(format: "%.1f", value) : String(format: "%.0f", value)
+        DisplayFormatter.decimal(value, places: config.step < 1.0 ? 1 : 0)
     }
     
     var body: some View {
@@ -548,7 +551,7 @@ private struct VariableRowControl: View {
                 .controlSize(.small)
         }
         .padding(isCompact ? 9 : 12)
-        .background(Color.white.opacity(0.03))
+        .background(Theme.Surface.wellSubtle)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Layout.wellRadius))
     }
     

@@ -334,7 +334,7 @@ public final class ShotCoordinator {
                     sensorKey: .flow,
                     icon: "cup.and.saucer.fill",
                     label: "Profile Complete",
-                    currentString: String(format: "%.1f mL/s", currentFlow),
+                    currentString: DisplayFormatter.flow(currentFlow, places: 1),
                     targetString: "Flow Stop",
                     progress: 1.0,
                     isLeading: true
