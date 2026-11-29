@@ -4,7 +4,6 @@
 //
 
 import SwiftUI
-import Charts
 import MeticulousProfile
 
 public struct ShotRecordView: View {
@@ -19,14 +18,6 @@ public struct ShotRecordView: View {
         self.onDismiss = onDismiss
     }
     
-    private var peakPressure: Double {
-        record.samples.map(\.pressure).max() ?? 0.0
-    }
-    
-    private var peakFlow: Double {
-        record.samples.map(\.flow).max() ?? 0.0
-    }
-
     public var body: some View {
         ZStack {
             Color.appCanvas
@@ -47,8 +38,8 @@ public struct ShotRecordView: View {
                 let cardOuterPad = viewport.isCompactHeight ? 12.0 : 20.0
                 
                 VStack(spacing: 0) {
-                    // Header Bar: Profile Name & Core Extraction Metrics
-                    headerBar(isCompact: isCompact)
+                    // Header Bar: Profile Name & Barista Shorthand
+                    headerBar(viewport: viewport)
                         .avoidingWindowControls()
                         .padding(.horizontal, hPad)
                         .padding(.vertical, headerVPad)
@@ -56,14 +47,14 @@ public struct ShotRecordView: View {
                     
                     Divider().background(Theme.Border.subtle)
                     
-                    // Content: Responsive extraction graph card
+                    // Content: Unified Forensic Telemetry Card
                     ViewThatFits(in: .vertical) {
-                        meticulousGraphCard(isFlexible: true, isCompactHeight: viewport.isCompactHeight)
+                        telemetryCard(isFlexible: true, viewport: viewport)
                             .padding(cardOuterPad)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         
                         ScrollView {
-                            meticulousGraphCard(isFlexible: false, isCompactHeight: viewport.isCompactHeight)
+                            telemetryCard(isFlexible: false, viewport: viewport)
                                 .padding(cardOuterPad)
                         }
                     }
@@ -82,130 +73,80 @@ public struct ShotRecordView: View {
     
     // MARK: - Header
     
-    private func headerBar(isCompact: Bool) -> some View {
-        HStack {
-            HStack(spacing: isCompact ? 10 : 12) {
-                Text(record.profileName)
-                    .font((isCompact ? Font.headline : Font.title3).weight(.black))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                
-                HStack(spacing: 4) {
-                    Image(systemName: "timer")
-                    Text(DisplayFormatter.shotClock(record.duration))
+    private func headerBar(viewport: ViewportRegime) -> some View {
+        let isCompact = viewport.isCompact
+        let dose = record.doseWeight ?? 18.0
+        
+        return HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: viewport.isCompactHeight ? 2 : 3) {
+                HStack(spacing: 8) {
+                    Text(record.profileName.isEmpty ? "Extracted Shot" : record.profileName)
+                        .font((isCompact ? Font.headline : Font.title3).weight(.black))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    
+                    if record.isAborted {
+                        Text("ABORTED")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .foregroundStyle(Theme.Telemetry.alert)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(Theme.Telemetry.alert.opacity(0.15), in: Capsule())
+                    }
                 }
-                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize()
                 
-                HStack(spacing: 4) {
-                    Image(systemName: "scalemass.fill")
-                    Text(DisplayFormatter.grams(record.finalWeight, places: 1))
-                }
-                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(Color.telemetryWeight)
-                .fixedSize()
-                
-                HStack(spacing: 4) {
-                    Image(systemName: "thermometer.medium")
+                // Barista Shorthand matching History: Temp · Dose In ➔ Final Weight Out · Ratio
+                HStack(spacing: 6) {
                     Text(DisplayFormatter.temperature(record.brewTemperature))
+                        .foregroundStyle(.secondary)
+                    
+                    Text("·").foregroundStyle(.tertiary)
+                    
+                    Text("\(DisplayFormatter.grams(dose, places: 1)) In ➔ \(DisplayFormatter.grams(record.finalWeight, places: 1)) Out")
+                        .foregroundStyle(.white.opacity(0.85))
+                    
+                    Text("·").foregroundStyle(.tertiary)
+                    
+                    Text(DisplayFormatter.brewRatio(dose: dose, output: record.finalWeight))
+                        .fontWeight(.bold)
+                        .foregroundStyle(.white.opacity(0.9))
                 }
-                .font(.system(size: 11, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .fixedSize()
+                .font(.system(size: 11, design: .monospaced).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
             }
             
             Spacer(minLength: 4)
         }
     }
     
-    // MARK: - Meticulous Graph Card
+    // MARK: - Unified Telemetry Card
     
-    private func meticulousGraphCard(isFlexible: Bool, isCompactHeight: Bool) -> some View {
-        VStack(spacing: isCompactHeight ? 8 : 12) {
-            HStack(spacing: 16) {
-                legendItem(color: Color.telemetryPressure, label: "Pressure (bar)")
-                legendItem(color: Color.telemetryFlow, label: "Flow (ml/s)")
-                legendItem(color: Color.telemetryWeight, label: "Weight (g)")
-                Spacer()
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, isCompactHeight ? 10 : 14)
+    private func telemetryCard(isFlexible: Bool, viewport: ViewportRegime) -> some View {
+        let isCompact = viewport.isCompact
+        let isCompactHeight = viewport.isCompactHeight
+        
+        return VStack(spacing: 0) {
+            ShotTelemetryChartView(shot: record)
+                .frame(
+                    minHeight: isFlexible ? (isCompactHeight ? 140 : 240) : 300,
+                    maxHeight: isFlexible ? .infinity : 300
+                )
+                .padding(.horizontal, isCompact ? 10 : 14)
+                .padding(.top, isCompactHeight ? 8 : 14)
+                .padding(.bottom, isCompactHeight ? 4 : 8)
             
-            Chart {
-                ForEach(record.samples) { sample in
-                    LineMark(
-                        x: .value("Time", sample.timestamp),
-                        y: .value("Value", sample.pressure),
-                        series: .value("Stream", "Pressure")
-                    )
-                    .foregroundStyle(Color.telemetryPressure)
-                    .lineStyle(StrokeStyle(lineWidth: 2.2))
-                    .interpolationMethod(.monotone)
-                    
-                    LineMark(
-                        x: .value("Time", sample.timestamp),
-                        y: .value("Value", sample.flow),
-                        series: .value("Stream", "Flow")
-                    )
-                    .foregroundStyle(Color.telemetryFlow)
-                    .lineStyle(StrokeStyle(lineWidth: 1.8))
-                    .interpolationMethod(.monotone)
-                    
-                    LineMark(
-                        x: .value("Time", sample.timestamp),
-                        y: .value("Value", sample.weight * 0.2),
-                        series: .value("Stream", "Weight")
-                    )
-                    .foregroundStyle(Color.telemetryWeight)
-                    .lineStyle(StrokeStyle(lineWidth: 2.0))
-                    .interpolationMethod(.monotone)
-                }
-                
-                if let last = record.samples.last {
-                    PointMark(x: .value("Time", last.timestamp), y: .value("Value", last.weight * 0.2))
-                        .foregroundStyle(Color.telemetryWeight)
-                        .symbolSize(60)
-                    PointMark(x: .value("Time", last.timestamp), y: .value("Value", last.flow))
-                        .foregroundStyle(Color.telemetryFlow)
-                        .symbolSize(50)
-                }
-            }
-            .chartYScale(domain: 0...14)
-            .chartYAxis {
-                AxisMarks(values: [0, 2, 4, 6, 8, 10, 12, 14]) {
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5))
-                        .foregroundStyle(Theme.Border.subtle)
-                    AxisValueLabel()
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .chartXAxis {
-                AxisMarks {
-                    AxisGridLine(stroke: StrokeStyle(lineWidth: 0.5, dash: [4, 4]))
-                        .foregroundStyle(Theme.Border.hair)
-                    AxisValueLabel()
-                        .font(.system(size: 9, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(minHeight: isFlexible ? (isCompactHeight ? 140 : 240) : 320, maxHeight: isFlexible ? .infinity : 320)
-            .padding(.horizontal, 14)
+            ShotStageBreadcrumbsView(shot: record)
+                .padding(.horizontal, isCompact ? 12 : 16)
+                .padding(.bottom, isCompactHeight ? 6 : 10)
             
-            HStack {
-                summaryMetric(label: "TIME", val: DisplayFormatter.shotClock(record.duration))
-                Spacer()
-                summaryMetric(label: "PEAK PRESSURE", val: DisplayFormatter.bar(peakPressure, places: 1))
-                Spacer()
-                summaryMetric(label: "PEAK FLOW", val: DisplayFormatter.flow(peakFlow, places: 1))
-                Spacer()
-                summaryMetric(label: "FINAL WEIGHT", val: DisplayFormatter.grams(record.finalWeight, places: 1), highlight: true)
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, isCompactHeight ? 8 : 12)
-            .background(Theme.Surface.wellSubtle)
+            Divider().background(Theme.Border.hair)
+            
+            ShotTelemetryMetricsFooter(shot: record, isCompactHeight: isCompactHeight)
+                .padding(.horizontal, isCompact ? 10 : 14)
+                .padding(.vertical, isCompactHeight ? 6 : 10)
+                .background(Theme.Surface.footer)
         }
         .frame(maxHeight: isFlexible ? .infinity : nil)
         .background(Color.appCard)
@@ -237,26 +178,6 @@ public struct ShotRecordView: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
-        }
-    }
-    
-    // MARK: - Helpers
-    
-    private func legendItem(color: Color, label: String) -> some View {
-        HStack(spacing: 5) {
-            Circle().fill(color).frame(width: 6, height: 6)
-            Text(label).font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(.secondary)
-        }
-    }
-    
-    private func summaryMetric(label: String, val: String, highlight: Bool = false) -> some View {
-        VStack(spacing: 2) {
-            Text(val)
-                .font(.system(size: 15, weight: .black, design: .rounded).monospacedDigit())
-                .foregroundStyle(highlight ? Color.telemetryWeight : .white)
-            Text(label)
-                .font(.system(size: 8, weight: .heavy, design: .monospaced))
-                .foregroundStyle(.tertiary)
         }
     }
 }
