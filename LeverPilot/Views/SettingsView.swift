@@ -168,8 +168,8 @@ public struct SettingsView: View {
                 valueString: DisplayFormatter.decimal(settings.defaultDose, places: 1),
                 unit: DisplayFormatter.normalizedUnit("g"),
                 isCompactSpacing: isCompactSpacing,
-                onDecrement: { settings.defaultDose = max(7.0, (settings.defaultDose - 0.5 * 10).rounded() / 10) },
-                onIncrement: { settings.defaultDose = min(30.0, (settings.defaultDose + 0.5 * 10).rounded() / 10) }
+                onDecrement: { settings.defaultDose = max(7.0, ((settings.defaultDose - 0.5) * 10).rounded() / 10) },
+                onIncrement: { settings.defaultDose = min(30.0, ((settings.defaultDose + 0.5) * 10).rounded() / 10) }
             )
         }
         .padding(cardPad)
@@ -349,8 +349,8 @@ public struct SettingsView: View {
                     valueString: DisplayFormatter.decimal(settings.autoStartPressure, places: 1),
                     unit: DisplayFormatter.normalizedUnit("bar"),
                     isCompactSpacing: isCompactSpacing,
-                    onDecrement: { settings.autoStartPressure = max(0.2, (settings.autoStartPressure - 0.1 * 10).rounded() / 10) },
-                    onIncrement: { settings.autoStartPressure = min(3.0, (settings.autoStartPressure + 0.1 * 10).rounded() / 10) }
+                    onDecrement: { settings.autoStartPressure = max(0.2, ((settings.autoStartPressure - 0.1) * 10).rounded() / 10) },
+                    onIncrement: { settings.autoStartPressure = min(3.0, ((settings.autoStartPressure + 0.1) * 10).rounded() / 10) }
                 )
                 
                 stepperRow(
@@ -360,8 +360,8 @@ public struct SettingsView: View {
                     valueString: DisplayFormatter.decimal(settings.deadFlowThreshold, places: 2),
                     unit: DisplayFormatter.normalizedUnit("ml/s"),
                     isCompactSpacing: isCompactSpacing,
-                    onDecrement: { settings.deadFlowThreshold = max(0.05, (settings.deadFlowThreshold - 0.05 * 100).rounded() / 100) },
-                    onIncrement: { settings.deadFlowThreshold = min(1.0, (settings.deadFlowThreshold + 0.05 * 100).rounded() / 100) }
+                    onDecrement: { settings.deadFlowThreshold = max(0.05, ((settings.deadFlowThreshold - 0.05) * 100).rounded() / 100) },
+                    onIncrement: { settings.deadFlowThreshold = min(1.0, ((settings.deadFlowThreshold + 0.05) * 100).rounded() / 100) }
                 )
                 
                 stepperRow(
