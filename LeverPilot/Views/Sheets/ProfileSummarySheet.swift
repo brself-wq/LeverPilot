@@ -30,7 +30,13 @@ public struct ProfileSummarySheet: View {
         self.onDismiss = onDismiss
     }
     
+    private var resolvedProfile: Profile {
+        (try? processProfileVariables(originalProfile: profile)) ?? profile
+    }
+    
     public var body: some View {
+        let resolved = resolvedProfile
+        
         GeometryReader { proxy in
             let viewport = ViewportRegime(size: proxy.size)
             let isCompact = viewport.isCompact
@@ -64,7 +70,7 @@ public struct ProfileSummarySheet: View {
                             .padding(.top, viewport.isCompactHeight ? 0 : 4)
                         
                         // Stage Pods
-                        stagesDeck
+                        stagesDeck(resolvedProfile: resolved)
                         
                         // Compact Variables Strip (Only rendered if profile defines variables)
                         if !profile.variables.isEmpty {
@@ -223,19 +229,22 @@ public struct ProfileSummarySheet: View {
     
     // MARK: - Stage Deck
     
-    private var stagesDeck: some View {
+    private func stagesDeck(resolvedProfile: Profile) -> some View {
         let columns = [
             GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 10)
         ]
         
         return LazyVGrid(columns: columns, spacing: 10) {
             ForEach(Array(profile.stages.enumerated()), id: \.offset) { index, stage in
-                stagePodCard(index: index + 1, stage: stage)
+                let resolvedStage = resolvedProfile.stages.indices.contains(index)
+                    ? resolvedProfile.stages[index]
+                    : nil
+                stagePodCard(index: index + 1, stage: stage, resolvedStage: resolvedStage)
             }
         }
     }
     
-    private func stagePodCard(index: Int, stage: Stage) -> some View {
+    private func stagePodCard(index: Int, stage: Stage, resolvedStage: Stage?) -> some View {
         let isPressure = stage.type == .pressure
         let swatchColor = isPressure ? Theme.Telemetry.pressure : Theme.Telemetry.flow
         let unit = DisplayFormatter.normalizedUnit(unitLabels[stage.type.rawValue])
@@ -250,7 +259,7 @@ public struct ProfileSummarySheet: View {
                 Spacer(minLength: 4)
                 
                 if let limits = stage.limits, !limits.isEmpty {
-                    Text(limits.map { formattedLimit($0) }.joined(separator: ", "))
+                    Text(formattedLimits(limits, resolvedLimits: resolvedStage?.limits))
                         .font(.system(size: 8, weight: .bold, design: .monospaced).monospacedDigit())
                         .foregroundStyle(Theme.Telemetry.warning.opacity(0.9))
                         .lineLimit(1)
@@ -272,7 +281,7 @@ public struct ProfileSummarySheet: View {
             
             // Row 3: BIG TARGET VALUE & UNIT
             HStack(alignment: .lastTextBaseline, spacing: 3) {
-                Text(formattedTargetValue(stage))
+                Text(formattedTargetValue(stage: stage, resolvedStage: resolvedStage))
                     .font(.system(size: 20, weight: .black, design: .monospaced).monospacedDigit())
                     .foregroundStyle(swatchColor)
                     .lineLimit(1)
@@ -300,7 +309,7 @@ public struct ProfileSummarySheet: View {
                         .font(.system(size: 9, weight: .bold, design: .monospaced))
                         .foregroundStyle(.tertiary)
                     
-                    Text(triggers.map { formattedExitTrigger($0) }.joined(separator: " • "))
+                    Text(formattedExitTriggers(triggers, resolvedTriggers: resolvedStage?.exitTriggers))
                         .font(.system(size: 9, weight: .medium, design: .monospaced).monospacedDigit())
                         .foregroundStyle(.white.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)
@@ -359,7 +368,7 @@ public struct ProfileSummarySheet: View {
                     .frame(width: 4, height: 4)
             }
             
-            Text("$\(variable.key):")
+            Text("\(variable.name):")
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(.secondary)
             
@@ -401,59 +410,130 @@ public struct ProfileSummarySheet: View {
         )
     }
     
-    // MARK: - Helpers & Formatters
+    // MARK: - Variable Resolution & Attributed Formatters
     
-    private func formattedTargetValue(_ stage: Stage) -> String {
+    private func lookupVariableValue(for key: String) -> Double? {
+        profile.variables.first(where: { $0.key == key })?.value
+    }
+    
+    private func isVariableOverridden(_ key: String) -> Bool {
+        guard let current = profile.variables.first(where: { $0.key == key }),
+              let base = baseProfile.variables.first(where: { $0.key == key }) else {
+            return false
+        }
+        return abs(current.value - base.value) > 0.001
+    }
+    
+    private func styledToken(
+        _ text: String,
+        variableKey: String?,
+        defaultColor: Color? = nil
+    ) -> AttributedString {
+        guard let key = variableKey else {
+            return AttributedString(text)
+        }
+        
+        let isOverridden = isVariableOverridden(key)
+        var token = AttributedString("\(text)*")
+        if isOverridden {
+            token.swiftUI.foregroundColor = .white
+        } else if let defaultColor {
+            token.swiftUI.foregroundColor = defaultColor
+        }
+        return token
+    }
+    
+    private func formattedTargetValue(
+        stage: Stage,
+        resolvedStage: Stage?
+    ) -> AttributedString {
         let points = stage.dynamics.points
-        guard !points.isEmpty else { return "—" }
+        guard let first = points.first, let last = points.last else {
+            return AttributedString("—")
+        }
         
-        let startNum = points.first?.y.numericValue
-        let endNum = points.last?.y.numericValue
+        let resFirst = resolvedStage?.dynamics.points.first
+        let resLast = resolvedStage?.dynamics.points.last
         
-        if let s = startNum, let e = endNum {
-            if abs(s - e) < 0.05 {
-                return DisplayFormatter.compactDecimal(s)
-            } else {
-                return "\(DisplayFormatter.compactDecimal(s)) ➔ \(DisplayFormatter.compactDecimal(e))"
+        let sKey = first.y.variableKey
+        let eKey = last.y.variableKey
+        let sNum = resFirst?.y.numericValue ?? first.y.numericValue ?? sKey.flatMap(lookupVariableValue)
+        let eNum = resLast?.y.numericValue ?? last.y.numericValue ?? eKey.flatMap(lookupVariableValue)
+        
+        let sText = sNum.map { DisplayFormatter.compactDecimal($0) } ?? sKey.map { "$\($0)" } ?? "—"
+        let eText = eNum.map { DisplayFormatter.compactDecimal($0) } ?? eKey.map { "$\($0)" } ?? "—"
+        
+        let sToken = styledToken(sText, variableKey: sKey)
+        
+        if let s = sNum, let e = eNum, abs(s - e) < 0.05, sKey == eKey {
+            return sToken
+        }
+        if sNum == nil && eNum == nil && sText == eText {
+            return sToken
+        }
+        
+        var combined = sToken
+        combined += AttributedString(" ➔ ")
+        combined += styledToken(eText, variableKey: eKey)
+        return combined
+    }
+    
+    private func formattedExitTriggers(
+        _ triggers: [ExitTrigger],
+        resolvedTriggers: [ExitTrigger]?
+    ) -> AttributedString {
+        var result = AttributedString()
+        for (idx, trigger) in triggers.enumerated() {
+            if idx > 0 {
+                result += AttributedString(" • ")
             }
+            let resolved = (resolvedTriggers?.indices.contains(idx) == true) ? resolvedTriggers?[idx] : nil
+            let rawUnit = unitLabels[trigger.type.rawValue]
+            let key = trigger.value.variableKey
+            let num = resolved?.value.numericValue ?? trigger.value.numericValue ?? key.flatMap(lookupVariableValue)
+            
+            let valueText: String
+            if let num {
+                valueText = DisplayFormatter.inlineCompact(num, unit: rawUnit)
+            } else if let key {
+                valueText = DisplayFormatter.inlineVariable(key, unit: rawUnit)
+            } else {
+                valueText = "—"
+            }
+            
+            let symbol = DisplayFormatter.comparisonSymbol(trigger.resolvedComparison.rawValue)
+            result += AttributedString("\(trigger.type.displayName) \(symbol) ")
+            result += styledToken(valueText, variableKey: key, defaultColor: .white)
         }
-        
-        let startText = startNum.map { DisplayFormatter.compactDecimal($0) }
-            ?? (points.first?.y.variableKey.map { "$\($0)" })
-        let endText = endNum.map { DisplayFormatter.compactDecimal($0) }
-            ?? (points.last?.y.variableKey.map { "$\($0)" })
-        
-        if let s = startText, let e = endText {
-            return s == e ? s : "\(s) ➔ \(e)"
-        }
-        return startText ?? "—"
+        return result
     }
     
-    private func formattedExitTrigger(_ trigger: ExitTrigger) -> String {
-        let rawUnit = unitLabels[trigger.type.rawValue]
-        let valueWithUnit: String
-        if let num = trigger.value.numericValue {
-            valueWithUnit = DisplayFormatter.inlineCompact(num, unit: rawUnit)
-        } else if let key = trigger.value.variableKey {
-            valueWithUnit = DisplayFormatter.inlineVariable(key, unit: rawUnit)
-        } else {
-            valueWithUnit = "—"
+    private func formattedLimits(
+        _ limits: [Limit],
+        resolvedLimits: [Limit]?
+    ) -> AttributedString {
+        var result = AttributedString()
+        for (idx, limit) in limits.enumerated() {
+            if idx > 0 {
+                result += AttributedString(", ")
+            }
+            let resolved = (resolvedLimits?.indices.contains(idx) == true) ? resolvedLimits?[idx] : nil
+            let rawUnit = unitLabels[limit.type.rawValue]
+            let key = limit.value.variableKey
+            let num = resolved?.value.numericValue ?? limit.value.numericValue ?? key.flatMap(lookupVariableValue)
+            
+            let valueText: String
+            if let num {
+                valueText = DisplayFormatter.inlineCompact(num, unit: rawUnit)
+            } else if let key {
+                valueText = DisplayFormatter.inlineVariable(key, unit: rawUnit)
+            } else {
+                valueText = "—"
+            }
+            
+            result += AttributedString("Limit ≤ ")
+            result += styledToken(valueText, variableKey: key)
         }
-        
-        let symbol = DisplayFormatter.comparisonSymbol(trigger.resolvedComparison.rawValue)
-        return "\(trigger.type.displayName) \(symbol) \(valueWithUnit)"
-    }
-    
-    private func formattedLimit(_ limit: Limit) -> String {
-        let rawUnit = unitLabels[limit.type.rawValue]
-        let valueWithUnit: String
-        if let num = limit.value.numericValue {
-            valueWithUnit = DisplayFormatter.inlineCompact(num, unit: rawUnit)
-        } else if let key = limit.value.variableKey {
-            valueWithUnit = DisplayFormatter.inlineVariable(key, unit: rawUnit)
-        } else {
-            valueWithUnit = "—"
-        }
-        return "Limit ≤ \(valueWithUnit)"
+        return result
     }
 }

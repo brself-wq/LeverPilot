@@ -159,7 +159,7 @@ public struct ShotProfileAuditSheet: View {
                     HStack(spacing: 8) {
                         ForEach(vars, id: \.key) { v in
                             let formatted = DisplayFormatter.inlineCompact(v.value, unit: unitLabels[v.type.rawValue])
-                            Text("$\(v.key): \(formatted)")
+                            Text("\(v.name): \(formatted)")
                                 .font(.system(size: 9, weight: .bold, design: .monospaced).monospacedDigit())
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 7)
