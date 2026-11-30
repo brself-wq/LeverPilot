@@ -45,6 +45,7 @@
 		B5B100DE304A370300F70661 /* LeverPilot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LeverPilot.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		B5DDC0A9306830870095F5B5 /* LICENSE */ = {isa = PBXFileReference; lastKnownFileType = text; path = LICENSE; sourceTree = "<group>"; };
 		B5DDC0AB306830AA0095F5B5 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
+		B5F8F3D430BDE097006408FD /* UIStyleCanon.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = UIStyleCanon.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
@@ -131,6 +132,7 @@
 		B57F2C743052D2B1009DBA78 /* Docs */ = {
 			isa = PBXGroup;
 			children = (
+				B5F8F3D430BDE097006408FD /* UIStyleCanon.md */,
 				B590C98D30ACBB89002E4353 /* GapAnalysis_M6_Track4.md */,
 				B57F2CCE3052D86A009DBA78 /* meticulous */,
 				B57F2C703052D2B1009DBA78 /* ADR */,
