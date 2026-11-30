@@ -427,20 +427,31 @@ public struct ProfileSummarySheet: View {
     private func styledToken(
         _ text: String,
         variableKey: String?,
-        defaultColor: Color? = nil
+        defaultColor: Color? = nil,
+        superscriptAsterisk: Bool = false
     ) -> AttributedString {
         guard let key = variableKey else {
             return AttributedString(text)
         }
         
         let isOverridden = isVariableOverridden(key)
-        var token = AttributedString("\(text)*")
+        var number = AttributedString(text)
+        var star = AttributedString("*")
+        
         if isOverridden {
-            token.swiftUI.foregroundColor = .white
+            number.swiftUI.foregroundColor = .white
+            star.swiftUI.foregroundColor = .white
         } else if let defaultColor {
-            token.swiftUI.foregroundColor = defaultColor
+            number.swiftUI.foregroundColor = defaultColor
+            star.swiftUI.foregroundColor = defaultColor
         }
-        return token
+        
+        if superscriptAsterisk {
+            star.swiftUI.font = .system(size: 11, weight: .bold, design: .monospaced)
+            star.swiftUI.baselineOffset = 7
+        }
+        
+        return number + star
     }
     
     private func formattedTargetValue(
@@ -463,7 +474,7 @@ public struct ProfileSummarySheet: View {
         let sText = sNum.map { DisplayFormatter.compactDecimal($0) } ?? sKey.map { "$\($0)" } ?? "—"
         let eText = eNum.map { DisplayFormatter.compactDecimal($0) } ?? eKey.map { "$\($0)" } ?? "—"
         
-        let sToken = styledToken(sText, variableKey: sKey)
+        let sToken = styledToken(sText, variableKey: sKey, superscriptAsterisk: true)
         
         if let s = sNum, let e = eNum, abs(s - e) < 0.05, sKey == eKey {
             return sToken
@@ -474,7 +485,7 @@ public struct ProfileSummarySheet: View {
         
         var combined = sToken
         combined += AttributedString(" ➔ ")
-        combined += styledToken(eText, variableKey: eKey)
+        combined += styledToken(eText, variableKey: eKey, superscriptAsterisk: true)
         return combined
     }
     
