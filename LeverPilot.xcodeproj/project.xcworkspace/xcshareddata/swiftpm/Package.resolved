@@ -1,0 +1,24 @@
+{
+  "originHash" : "7afa1343cee098f514a86c167133b85e484cec50166cce1e9304e4e13aa9ef90",
+  "pins" : [
+    {
+      "identity" : "espressoble",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/brself-wq/EspressoBLE.git",
+      "state" : {
+        "revision" : "7d7485718d0db1303aed632b129efb11a308ca54",
+        "version" : "0.3.0"
+      }
+    },
+    {
+      "identity" : "meticulousprofile",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/brself-wq/MeticulousProfile.git",
+      "state" : {
+        "revision" : "db7073b9ed1316bbf4f560a8e2cc2a53f888d209",
+        "version" : "0.3.0"
+      }
+    }
+  ],
+  "version" : 3
+}

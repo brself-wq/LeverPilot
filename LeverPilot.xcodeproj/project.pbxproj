@@ -7,12 +7,11 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		B55B26DC3054331600C1DBE2 /* EspressoBLE in Frameworks */ = {isa = PBXBuildFile; productRef = B55B26DB3054331600C1DBE2 /* EspressoBLE */; };
 		B590C98F30ACBC72002E4353 /* MeticulousProtocolContract.md in Resources */ = {isa = PBXBuildFile; fileRef = B590C98E30ACBC72002E4353 /* MeticulousProtocolContract.md */; };
-		B5996445304F462100341BC9 /* MeticulousProfile in Frameworks */ = {isa = PBXBuildFile; productRef = B5996444304F462100341BC9 /* MeticulousProfile */; };
-		B5B10100304A37E900F70661 /* MeticulousProfile in Frameworks */ = {isa = PBXBuildFile; productRef = B5B100FF304A37E900F70661 /* MeticulousProfile */; };
 		B5DDC0AA3068308F0095F5B5 /* LICENSE in Resources */ = {isa = PBXBuildFile; fileRef = B5DDC0A9306830870095F5B5 /* LICENSE */; };
 		B5DDC0AC306830B10095F5B5 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = B5DDC0AB306830AA0095F5B5 /* README.md */; };
+		B5F8F5DF30BF2B0A006408FD /* EspressoBLE in Frameworks */ = {isa = PBXBuildFile; productRef = B5F8F5DE30BF2B0A006408FD /* EspressoBLE */; };
+		B5F8F5E130BF2B0A006408FD /* MeticulousProfile in Frameworks */ = {isa = PBXBuildFile; productRef = B5F8F5E030BF2B0A006408FD /* MeticulousProfile */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,7 +96,6 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B5996445304F462100341BC9 /* MeticulousProfile in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -105,8 +103,8 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B55B26DC3054331600C1DBE2 /* EspressoBLE in Frameworks */,
-				B5B10100304A37E900F70661 /* MeticulousProfile in Frameworks */,
+				B5F8F5E130BF2B0A006408FD /* MeticulousProfile in Frameworks */,
+				B5F8F5DF30BF2B0A006408FD /* EspressoBLE in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,7 +193,6 @@
 			);
 			name = LeverPilotTests;
 			packageProductDependencies = (
-				B5996444304F462100341BC9 /* MeticulousProfile */,
 			);
 			productName = LeverPilotTests;
 			productReference = B5996437304F42DF00341BC9 /* LeverPilotTests.xctest */;
@@ -219,8 +216,8 @@
 			);
 			name = LeverPilot;
 			packageProductDependencies = (
-				B5B100FF304A37E900F70661 /* MeticulousProfile */,
-				B55B26DB3054331600C1DBE2 /* EspressoBLE */,
+				B5F8F5DE30BF2B0A006408FD /* EspressoBLE */,
+				B5F8F5E030BF2B0A006408FD /* MeticulousProfile */,
 			);
 			productName = LeverPilot;
 			productReference = B5B100DE304A370300F70661 /* LeverPilot.app */;
@@ -255,8 +252,8 @@
 			mainGroup = B5B100D5304A370300F70661;
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
-				B5B100FE304A37E900F70661 /* XCLocalSwiftPackageReference "../MeticulousProfile" */,
-				B57F9F5C30542FED0057BAF1 /* XCLocalSwiftPackageReference "../EspressoBLE" */,
+				B5F8F52F30BE4E90006408FD /* XCRemoteSwiftPackageReference "EspressoBLE" */,
+				B5F8F53030BE4F00006408FD /* XCRemoteSwiftPackageReference "MeticulousProfile" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = B5B100DF304A370300F70661 /* Products */;
@@ -519,6 +516,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LeverPilot/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LeverPilot;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "LeverPilot needs Bluetooth to connect to your coffee scale and pressure gauge.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -535,7 +533,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 3.0;
+				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.brself.LeverPilot;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -580,6 +578,7 @@
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = LeverPilot/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LeverPilot;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace = YES;
 				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "LeverPilot needs Bluetooth to connect to your coffee scale and pressure gauge.";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
@@ -596,7 +595,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.5;
-				MARKETING_VERSION = 3.0;
+				MARKETING_VERSION = 0.3.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.brself.LeverPilot;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -646,30 +645,34 @@
 		};
 /* End XCConfigurationList section */
 
-/* Begin XCLocalSwiftPackageReference section */
-		B57F9F5C30542FED0057BAF1 /* XCLocalSwiftPackageReference "../EspressoBLE" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = ../EspressoBLE;
+/* Begin XCRemoteSwiftPackageReference section */
+		B5F8F52F30BE4E90006408FD /* XCRemoteSwiftPackageReference "EspressoBLE" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/brself-wq/EspressoBLE.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.3.0;
+			};
 		};
-		B5B100FE304A37E900F70661 /* XCLocalSwiftPackageReference "../MeticulousProfile" */ = {
-			isa = XCLocalSwiftPackageReference;
-			relativePath = ../MeticulousProfile;
+		B5F8F53030BE4F00006408FD /* XCRemoteSwiftPackageReference "MeticulousProfile" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/brself-wq/MeticulousProfile.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.3.0;
+			};
 		};
-/* End XCLocalSwiftPackageReference section */
+/* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		B55B26DB3054331600C1DBE2 /* EspressoBLE */ = {
+		B5F8F5DE30BF2B0A006408FD /* EspressoBLE */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = B57F9F5C30542FED0057BAF1 /* XCLocalSwiftPackageReference "../EspressoBLE" */;
+			package = B5F8F52F30BE4E90006408FD /* XCRemoteSwiftPackageReference "EspressoBLE" */;
 			productName = EspressoBLE;
 		};
-		B5996444304F462100341BC9 /* MeticulousProfile */ = {
+		B5F8F5E030BF2B0A006408FD /* MeticulousProfile */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = B5B100FE304A37E900F70661 /* XCLocalSwiftPackageReference "../MeticulousProfile" */;
-			productName = MeticulousProfile;
-		};
-		B5B100FF304A37E900F70661 /* MeticulousProfile */ = {
-			isa = XCSwiftPackageProductDependency;
+			package = B5F8F53030BE4F00006408FD /* XCRemoteSwiftPackageReference "MeticulousProfile" */;
 			productName = MeticulousProfile;
 		};
 /* End XCSwiftPackageProductDependency section */

@@ -13,7 +13,7 @@ public struct AppMetadata: Sendable {
         Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
     }
     public static var formattedString: String {
-        "LeverPilot v\(version) (\(build))"
+        "LeverPilot v\(version) (\(build)) • Technical Preview"
     }
 }
 
