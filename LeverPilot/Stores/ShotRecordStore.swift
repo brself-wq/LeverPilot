@@ -53,32 +53,22 @@ public final class ShotRecordStore {
         switch mode {
         case .disk(let customURL):
             if let customURL {
+                // Unit tests / explicit custom directory remain synchronous
                 self.shotLogsDirectory = customURL
+                ensureDirectoryExists()
+                loadAllScenarios(bundle: bundle)
+                setupExternalObservers()
             } else {
-                // Legacy silent migration: Application Support -> Documents/ShotLogs
-                if let legacyAppSupport = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
-                    let oldDir = legacyAppSupport.appendingPathComponent("ShotLogs", isDirectory: true)
-                    let targetLocal = ShotStorageLocator.localShotLogsDirectory
-                    if fileManager.fileExists(atPath: oldDir.path()) && !fileManager.fileExists(atPath: targetLocal.path()) {
-                        try? fileManager.moveItem(at: oldDir, to: targetLocal)
-                    }
-                }
-                
-                // Resolve active directory (Ubiquity vs Local)
-                let activeDir = ShotStorageLocator.activeDirectory()
-                self.shotLogsDirectory = activeDir
-                
-                // If starting in ubiquity container, perform silent union sync from local
-                if let ubiquitousDir = ShotStorageLocator.ubiquitousShotLogsDirectory,
-                   activeDir.path() == ubiquitousDir.path() {
-                    performUnionReconciliation(from: ShotStorageLocator.localShotLogsDirectory, to: activeDir)
+                // Production launch: never block @MainActor on iCloud ubiquity resolution or disk I/O
+                self.shotLogsDirectory = ShotStorageLocator.localShotLogsDirectory
+                #if DEBUG
+                loadDebugMockScenarios(bundle: bundle)
+                #endif
+                setupExternalObservers()
+                Task { [weak self] in
+                    await self?.bootstrapProductionStorage(resetExisting: false)
                 }
             }
-            
-            ensureDirectoryExists()
-            loadAllScenarios(bundle: bundle)
-            setupUbiquitousQueryIfNeeded()
-            setupExternalObservers()
             
         case .inMemory:
             self.shotLogsDirectory = nil
@@ -161,27 +151,17 @@ public final class ShotRecordStore {
     // MARK: - Initial Disk Loading
     
     public func loadAllScenarios(bundle: Bundle = .main) {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        
         // 1. Bundle Scenarios (Isolated for DEBUG simulation only)
         #if DEBUG
-        var bundled: [ShotRecord] = []
-        if let urls = bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) {
-            for url in urls {
-                if let data = try? Data(contentsOf: url),
-                   let raw = try? decoder.decode(ShotRecord.self, from: data) {
-                    let continuous = Self.expandKeyframesTo10Hz(samples: raw.samples)
-                    bundled.append(raw.updatingSamples(continuous))
-                }
-            }
-        }
-        self.mockScenarios = bundled
+        loadDebugMockScenarios(bundle: bundle)
         #else
         self.mockScenarios = []
         #endif
         
         // 2. Real User Shot Logs from Active Directory (Dual-Reader: .shotlog + legacy .json)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        
         var recorded: [ShotRecord] = []
         var filenames = Set<String>()
         var idMap: [String: String] = [:]
@@ -191,6 +171,13 @@ public final class ShotRecordStore {
             for url in logURLs where url.lastPathComponent.hasPrefix("shot_") {
                 let ext = url.pathExtension.lowercased()
                 guard ext == "shotlog" || ext == "json" else { continue }
+                
+                if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+                   values.isUbiquitousItem == true,
+                   values.ubiquitousItemDownloadingStatus == .notDownloaded {
+                    try? fileManager.startDownloadingUbiquitousItem(at: url)
+                    continue
+                }
                 
                 if let data = try? Data(contentsOf: url),
                    let raw = try? decoder.decode(ShotRecord.self, from: data) {
@@ -208,6 +195,101 @@ public final class ShotRecordStore {
     
     private func loadBundledOnly(bundle: Bundle) {
         loadAllScenarios(bundle: bundle)
+    }
+    
+    #if DEBUG
+    private func loadDebugMockScenarios(bundle: Bundle) {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        var bundled: [ShotRecord] = []
+        if let urls = bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) {
+            for url in urls {
+                if let data = try? Data(contentsOf: url),
+                   let raw = try? decoder.decode(ShotRecord.self, from: data) {
+                    let continuous = Self.expandKeyframesTo10Hz(samples: raw.samples)
+                    bundled.append(raw.updatingSamples(continuous))
+                }
+            }
+        }
+        self.mockScenarios = bundled
+    }
+    #endif
+    
+    private func bootstrapProductionStorage(resetExisting: Bool) async {
+        let result = await Task.detached(priority: .userInitiated) { () -> (dir: URL, records: [ShotRecord], filenames: Set<String>, idMap: [String: String]) in
+            let fm = FileManager()
+            
+            // Legacy silent migration: Application Support -> Documents/ShotLogs
+            if let legacyAppSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first {
+                let oldDir = legacyAppSupport.appendingPathComponent("ShotLogs", isDirectory: true)
+                let targetLocal = ShotStorageLocator.localShotLogsDirectory
+                if fm.fileExists(atPath: oldDir.path()) && !fm.fileExists(atPath: targetLocal.path()) {
+                    try? fm.moveItem(at: oldDir, to: targetLocal)
+                }
+            }
+            
+            let activeDir = ShotStorageLocator.activeDirectory()
+            ShotStorageLocator.ensureDirectoryExists(at: activeDir)
+            
+            if let ubiquitousDir = ShotStorageLocator.ubiquitousShotLogsDirectory,
+               activeDir.path() == ubiquitousDir.path() {
+                Self.reconcileUnion(from: ShotStorageLocator.localShotLogsDirectory, to: activeDir, using: fm)
+            }
+            
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            var recorded: [ShotRecord] = []
+            var filenames = Set<String>()
+            var idMap: [String: String] = [:]
+            
+            if let logURLs = try? fm.contentsOfDirectory(
+                at: activeDir,
+                includingPropertiesForKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+            ) {
+                for url in logURLs where url.lastPathComponent.hasPrefix("shot_") {
+                    let ext = url.pathExtension.lowercased()
+                    guard ext == "shotlog" || ext == "json" else { continue }
+                    
+                    // Never block read() on an un-downloaded iCloud stub; let NSMetadataQuery ingest once downloaded
+                    if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+                       values.isUbiquitousItem == true,
+                       values.ubiquitousItemDownloadingStatus == .notDownloaded {
+                        try? fm.startDownloadingUbiquitousItem(at: url)
+                        continue
+                    }
+                    
+                    if let data = try? Data(contentsOf: url),
+                       let raw = try? decoder.decode(ShotRecord.self, from: data) {
+                        recorded.append(raw)
+                        filenames.insert(url.lastPathComponent)
+                        idMap[url.lastPathComponent] = raw.id
+                    }
+                }
+            }
+            
+            return (activeDir, recorded, filenames, idMap)
+        }.value
+        
+        self.shotLogsDirectory = result.dir
+        
+        if resetExisting {
+            self.loadedFilenames = result.filenames
+            self.filenameToRecordID = result.idMap
+            self.shotRecords = result.records.sorted { $0.timestamp > $1.timestamp }
+        } else {
+            for filename in result.filenames {
+                self.loadedFilenames.insert(filename)
+            }
+            for (filename, id) in result.idMap {
+                self.filenameToRecordID[filename] = id
+            }
+            for record in result.records where !self.shotRecords.contains(where: { $0.id == record.id }) {
+                self.shotRecords.append(record)
+            }
+            self.shotRecords.sort { $0.timestamp > $1.timestamp }
+        }
+        
+        setupUbiquitousQueryIfNeeded()
     }
     
     private func ensureDirectoryExists() {
@@ -297,8 +379,15 @@ public final class ShotRecordStore {
             guard let url = item.value(forAttribute: NSMetadataItemURLKey) as? URL else { continue }
             let filename = url.lastPathComponent
             
-            // macOS Dataless Stub Defense: Hydrate .icloud placeholders immediately
+            // macOS/iOS Dataless Stub Defense: Hydrate placeholders instead of blocking read()
             if filename.hasSuffix(".icloud") || filename.hasPrefix(".") {
+                try? fileManager.startDownloadingUbiquitousItem(at: url)
+                continue
+            }
+            
+            if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+               values.isUbiquitousItem == true,
+               values.ubiquitousItemDownloadingStatus == .notDownloaded {
                 try? fileManager.startDownloadingUbiquitousItem(at: url)
                 continue
             }
@@ -383,30 +472,25 @@ public final class ShotRecordStore {
     private func evaluateStorageDestination() {
         guard case .disk(let customURL) = mode, customURL == nil else { return }
         
-        let targetDir = ShotStorageLocator.activeDirectory()
-        guard targetDir.path() != shotLogsDirectory?.path() else { return }
-        
-        // If transitioning from local to iCloud, perform union reconciliation
-        if let ubiquitousDir = ShotStorageLocator.ubiquitousShotLogsDirectory,
-           targetDir.path() == ubiquitousDir.path() {
-            performUnionReconciliation(from: ShotStorageLocator.localShotLogsDirectory, to: targetDir)
+        Task { [weak self] in
+            let targetDir = await Task.detached(priority: .utility) {
+                ShotStorageLocator.activeDirectory()
+            }.value
+            
+            guard let self, targetDir.path() != self.shotLogsDirectory?.path() else { return }
+            
+            self.observerBox.tokens.removeAll()
+            self.observerBox.metadataQuery?.stop()
+            self.observerBox.metadataQuery = nil
+            await self.bootstrapProductionStorage(resetExisting: true)
+            self.setupExternalObservers()
         }
-        
-        self.shotLogsDirectory = targetDir
-        ensureDirectoryExists()
-        loadAllScenarios()
-        
-        observerBox.tokens.removeAll()
-        observerBox.metadataQuery?.stop()
-        observerBox.metadataQuery = nil
-        setupUbiquitousQueryIfNeeded()
-        setupExternalObservers()
     }
     
     // MARK: - Non-Destructive Union Reconciliation
     
-    private func performUnionReconciliation(from sourceDir: URL, to destinationDir: URL) {
-        guard let localFiles = try? fileManager.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil) else {
+    private nonisolated static func reconcileUnion(from sourceDir: URL, to destinationDir: URL, using fm: FileManager) {
+        guard let localFiles = try? fm.contentsOfDirectory(at: sourceDir, includingPropertiesForKeys: nil) else {
             return
         }
         
@@ -415,11 +499,11 @@ public final class ShotRecordStore {
             guard ext == "shotlog" || ext == "json" else { continue }
             
             let destFile = destinationDir.appendingPathComponent(file.lastPathComponent)
-            if !fileManager.fileExists(atPath: destFile.path()) {
+            if !fm.fileExists(atPath: destFile.path()) {
                 let coordinator = NSFileCoordinator(filePresenter: nil)
                 var error: NSError?
                 coordinator.coordinate(writingItemAt: destFile, options: .forReplacing, error: &error) { writeURL in
-                    try? self.fileManager.copyItem(at: file, to: writeURL)
+                    try? fm.copyItem(at: file, to: writeURL)
                 }
             }
         }
