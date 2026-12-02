@@ -1,6 +1,6 @@
 {
   "name": "Low Contact",
-  "id": "ea5b7a47-18ac-473b-b27c-5a806b3e4df8",
+  "id": "d9636d16-aef5-4d3d-9d10-f793df292585",
   "author": "John Barry",
   "author_id": "d9123a0a-d3d7-40fd-a548-b81376e43f23",
   "previous_authors": [
@@ -11,7 +11,8 @@
     }
   ],
   "display": {
-    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/5f87cdeb-9d5e-4f1f-b8fc-20dfe22cc73b/1781298629761.jpg"
+    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/5f87cdeb-9d5e-4f1f-b8fc-20dfe22cc73b/1781298629761.jpg",
+    "description": "Clarity and sweetness for light roasts. A lighter-bodied, juicy cup that lets fruit and floral notes come through."
   },
   "temperature": 92,
   "final_weight": 45,

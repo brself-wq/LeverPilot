@@ -1,6 +1,6 @@
 {
   "name": "Medium Contact",
-  "id": "75f51850-1442-421a-82d2-77a06ab42b22",
+  "id": "7f297982-ba12-46c7-bbf9-c5e67886ce11",
   "author": "John Barry",
   "author_id": "d9123a0a-d3d7-40fd-a548-b81376e43f23",
   "previous_authors": [
@@ -16,7 +16,8 @@
     }
   ],
   "display": {
-    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/da2847ce-4d17-4d91-a27c-feee9ff198fb/1781298625219.jpg"
+    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/da2847ce-4d17-4d91-a27c-feee9ff198fb/1781298625219.jpg",
+    "description": "A balanced shot for medium and darker roasts. Rounded sweetness and solid body, with more clarity than High Contact."
   },
   "temperature": 88,
   "final_weight": 36,

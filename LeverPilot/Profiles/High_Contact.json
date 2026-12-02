@@ -1,6 +1,6 @@
 {
   "name": "High Contact",
-  "id": "95554bcf-3518-484c-81c9-3c3c60e58e5e",
+  "id": "44a692d7-8c94-47d9-b952-bea17ee9ea21",
   "author": "John Barry",
   "author_id": "d9123a0a-d3d7-40fd-a548-b81376e43f23",
   "previous_authors": [
@@ -11,7 +11,8 @@
     }
   ],
   "display": {
-    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/98b5b8b9-08a1-47a3-99f5-742916c58548/1781298629086.jpg"
+    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/98b5b8b9-08a1-47a3-99f5-742916c58548/1781298629086.jpg",
+    "description": "Big body and bold flavor for medium and darker roasts. Rich and intense on its own, and strong enough to cut through milk."
   },
   "temperature": 88,
   "final_weight": 31.5,

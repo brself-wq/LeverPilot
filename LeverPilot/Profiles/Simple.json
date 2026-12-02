@@ -1,6 +1,6 @@
 {
   "name": "Simple",
-  "id": "fa0ba2ab-822a-4942-a980-f6c538e30f81",
+  "id": "ceb46aba-62c5-4008-9d98-3decc9a18a72",
   "author": "Meticulous",
   "author_id": "50e75a28-2b94-400a-bc6b-f4b9e6f3709a",
   "previous_authors": [
@@ -16,7 +16,7 @@
     }
   ],
   "display": {
-    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/2628f1e8-59d4-4570-b904-68c95b02a531/1790523334849.jpg",
+    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/51641ffc-7466-459a-9c76-2d68a84faa0a/30a044e4-93a3-4f88-9cab-fba7f5470636-official.jpg",
     "accentColor": "#F06018",
     "shortDescription": "A versatile, fast filling profile that builds pressure and transitions to a constant flow until the ",
     "description": "A fast filling profile that builds pressure and transitions to a constant flow until the target weight is reached. The benefit is that it retains puck resistance and once dialed in by grind to a peak pressure of 6-9 bar, will maintain the shot time even as the bean ages without adjusting grind size. Adjust the End Flow rate via the Dial to shorten or lengthen the shot time."

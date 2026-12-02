@@ -1,6 +1,6 @@
 {
   "name": "Allonge",
-  "id": "35488ab3-fa5f-4181-826d-1851df25be54",
+  "id": "f42f45af-06ce-4608-b346-65afb28e4659",
   "author": "John Barry",
   "author_id": "d9123a0a-d3d7-40fd-a548-b81376e43f23",
   "previous_authors": [
@@ -11,7 +11,8 @@
     }
   ],
   "display": {
-    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/de9188cd-a07e-4a7d-afba-0873bd2b2c96/1781298626310.jpg"
+    "image": "https://icabvbmlxjosztnrxelf.supabase.co/storage/v1/object/public/bag-images/profiles/de9188cd-a07e-4a7d-afba-0873bd2b2c96/1781298626310.jpg",
+    "description": "A long, clean shot for light roasts. Delicate and tea-like, closer to filter coffee, with origin flavors front and center."
   },
   "temperature": 90,
   "final_weight": 90,
