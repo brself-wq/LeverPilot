@@ -225,12 +225,19 @@ public final class ProfileStore {
         // 1. Layer 1: Read Factory Presets from Bundle
         if let bundleURLs = bundle.urls(forResourcesWithExtension: "json", subdirectory: nil) {
             for url in bundleURLs {
+                // Safe structural check: OEPF profiles always define 'stages'
+                guard let data = try? Data(contentsOf: url),
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      json["stages"] != nil else {
+                    continue // Silently skip mock scenario telemetry files, settings dumps, etc.
+                }
+
                 do {
                     let p = try loadProfile(from: url)
                     loaded.append(p)
                     factoryIDs.insert(p.id)
                 } catch {
-                    print("⚠️ Skipped factory preset '\(url.lastPathComponent)' due to error: \(error)")
+                    print("⚠️ Failed to decode factory profile '\(url.lastPathComponent)': \(error)")
                 }
             }
         }
