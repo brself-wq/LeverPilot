@@ -200,6 +200,7 @@ public struct ProfileConsoleView: View {
             .frame(width: 0, height: 0)
             .opacity(0)
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         .sheet(isPresented: $isShowingOverridesSheet) {
             if let catalog = catalogProfile, let session = sessionProfile {
                 ProfileVariableOverridesView(
