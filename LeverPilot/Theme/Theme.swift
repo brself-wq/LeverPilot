@@ -274,3 +274,18 @@ extension SensorKey {
         }
     }
 }
+
+extension StageType {
+    public var themeColor: Color {
+        switch self {
+        case .pressure:
+            return Theme.Telemetry.pressure
+        case .flow:
+            return Theme.Telemetry.flow
+        case .power:
+            return Theme.Telemetry.power // your warm orange token
+        @unknown default:
+            return Theme.Telemetry.flow
+        }
+    }
+}

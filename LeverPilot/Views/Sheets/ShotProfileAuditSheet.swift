@@ -263,9 +263,7 @@ public struct ShotProfileAuditSheet: View {
     }
     
     private func stageTableRow(index: Int, stage: Stage) -> some View {
-        let isPressure = stage.type == .pressure
-        let swatchColor = isPressure ? Theme.Telemetry.pressure : Theme.Telemetry.flow
-        
+        let swatchColor = stage.type.themeColor
         return HStack(alignment: .center, spacing: 8) {
             // #
             Text(String(format: "%02d", index))

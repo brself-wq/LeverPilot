@@ -245,8 +245,7 @@ public struct ProfileSummarySheet: View {
     }
     
     private func stagePodCard(index: Int, stage: Stage, resolvedStage: Stage?) -> some View {
-        let isPressure = stage.type == .pressure
-        let swatchColor = isPressure ? Theme.Telemetry.pressure : Theme.Telemetry.flow
+        let swatchColor = stage.type.themeColor
         let unit = DisplayFormatter.normalizedUnit(unitLabels[stage.type.rawValue])
         
         return VStack(alignment: .leading, spacing: 6) {
