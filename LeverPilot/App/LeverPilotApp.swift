@@ -385,6 +385,7 @@ struct LeverPilotApp: App {
             scenarioProvider.start()
         } else {
             bleManager.tareScale()
+            bleManager.stopScaleTimer()
             bleManager.resetScaleTimer()
             
             let ble = BLETelemetryProvider(bleManager: bleManager)
