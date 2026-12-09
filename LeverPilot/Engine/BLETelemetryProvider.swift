@@ -22,6 +22,10 @@ public final class BLETelemetryProvider: TelemetryProvider, @unchecked Sendable 
     private var prevIsScaleStale: Bool = false
     private var prevIsPressureStale: Bool = false
     
+    // Debounce Counter for Hardware Slot Staleness (15 ticks @ 10 Hz = 1.5s window)
+    private var pressureStaleTickCount: Int = 0
+    private let pressureStaleDebounceThreshold: Int = 15
+    
     // Weight Latching: Never default or drop to 0.0g during active extraction (ADR-009)
     private var latchedWeight: Double = 0.0
     
@@ -61,6 +65,7 @@ public final class BLETelemetryProvider: TelemetryProvider, @unchecked Sendable 
         self.lastRegressionTimestamp = nil
         self.prevIsScaleStale = false
         self.prevIsPressureStale = false
+        self.pressureStaleTickCount = 0
         
         timerTask = Task { [weak self] in
             guard let self else { return }
@@ -78,15 +83,30 @@ public final class BLETelemetryProvider: TelemetryProvider, @unchecked Sendable 
                 #endif
                 
                 // 2. Hardware Transport Staleness Evaluation (ADR-009)
-                // Driven strictly by CoreBluetooth packet receipt heartbeats, NOT by value deltas
                 let isScaleConnected = self.bleManager.slots[.scale]?.isConnected == true
                 let isPressureConnected = self.bleManager.slots[.pressure]?.isConnected == true
                 
                 let scaleSlotStale = self.bleManager.slots[.scale]?.isStale ?? true
                 let pressureSlotStale = self.bleManager.slots[.pressure]?.isStale ?? true
                 
+                // Debounce pressure slot staleness:
+                // If physically disconnected, alert immediately (0ms).
+                // If connected, tolerate packet arrival jitter/battery heartbeat delays
+                // up to 1.5 seconds (15 ticks @ 10 Hz) before declaring the stream stale.
+                let debouncedPressureSlotStale: Bool
+                if !isPressureConnected {
+                    self.pressureStaleTickCount = 0
+                    debouncedPressureSlotStale = true
+                } else if pressureSlotStale {
+                    self.pressureStaleTickCount += 1
+                    debouncedPressureSlotStale = self.pressureStaleTickCount >= self.pressureStaleDebounceThreshold
+                } else {
+                    self.pressureStaleTickCount = 0
+                    debouncedPressureSlotStale = false
+                }
+                
                 let isScaleStale = !isScaleConnected || scaleSlotStale
-                let isPressureStale = !isPressureConnected || pressureSlotStale
+                let isPressureStale = !isPressureConnected || debouncedPressureSlotStale
                 
                 // Edge-Triggered Diagnostics: Scale Connection & Staleness Transitions
                 if isScaleStale != self.prevIsScaleStale {
@@ -102,7 +122,7 @@ public final class BLETelemetryProvider: TelemetryProvider, @unchecked Sendable 
                 if isPressureStale != self.prevIsPressureStale {
                     self.prevIsPressureStale = isPressureStale
                     if isPressureStale {
-                        print("[BLE] ⚠️ Pressure gauge stream OFFLINE (connected: \(isPressureConnected), slotStale: \(pressureSlotStale))")
+                        print("[BLE] ⚠️ Pressure gauge stream OFFLINE (connected: \(isPressureConnected), slotStale: \(pressureSlotStale), debounceTicks: \(self.pressureStaleTickCount))")
                     } else {
                         print("[BLE] ✅ Pressure gauge stream RESTORED (pressure: \(String(format: "%.1f", rawPressure)) bar)")
                     }
@@ -188,6 +208,7 @@ public final class BLETelemetryProvider: TelemetryProvider, @unchecked Sendable 
         latchedWeight = 0.0
         prevIsScaleStale = false
         prevIsPressureStale = false
+        pressureStaleTickCount = 0
         #if DEBUG
         resetInjections()
         #endif
