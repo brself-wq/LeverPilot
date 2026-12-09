@@ -51,6 +51,24 @@ public final class ProfileStore {
                 }
                 
                 self.userProfilesDirectory = targetDir
+                ensureDirectoryExists()
+
+                if let rootFiles = try? fileManager.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil) {
+                    for url in rootFiles where url.pathExtension.lowercased() == "json" {
+                        // Only move it if it's an OEPF profile (contains "stages")
+                        if let data = try? Data(contentsOf: url),
+                           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                           json["stages"] != nil {
+                            let dest = targetDir.appendingPathComponent(url.lastPathComponent)
+                            try? fileManager.removeItem(at: dest) // overwrite if exists
+                            try? fileManager.moveItem(at: url, to: dest)
+                            print("📥 [ProfileStore] Auto-ingested dropped profile: \(url.lastPathComponent)")
+                        }
+                    }
+                }
+
+                loadOverrides()
+                loadAllProfiles(bundle: bundle)
             }
             ensureDirectoryExists()
             loadOverrides()
